@@ -5,6 +5,8 @@ from src.core.db.session import Base
 from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.ext.declarative import declared_attr
+from sqlalchemy.dialects.postgresql import JSONB
+
 from sqlalchemy import Enum as SAEnum
 
 from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum
@@ -12,7 +14,7 @@ from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.organization import OrganizationTypeEnum
 from src.domain.enums.truck import TruckStatusEnum, TruckTypeEnum,TruckAxleTypeEnum
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
-from src.domain.enums.container import ContainerSizeEnum
+from src.domain.enums.container import ContainerSizeEnum,ContainerTypeEnum,ContainerWeightUnitEnum,ContainerStatusEnum
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import  LocationEnum
 
@@ -215,8 +217,48 @@ class Driver(Base, AuditMixin, TenantMixin):
 
 class Container(Base, AuditMixin, TenantMixin):
     __tablename__ = "container"
-    pass
+    # Basic info
+    container_number: Mapped[str] = mapped_column(String(100), nullable=False)
+    container_size: Mapped[ContainerSizeEnum] = mapped_column(
+        SAEnum(ContainerSizeEnum, native_enum=False, length=50),
+        nullable=False,
+    )
+    container_type: Mapped[ContainerTypeEnum] = mapped_column(
+        SAEnum(ContainerTypeEnum, native_enum=False, length=50),
+        nullable=False,
+    )
+        # Weight info
+    gross_weight: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    gross_weight_unit: Mapped[ContainerWeightUnitEnum] = mapped_column(
+        SAEnum(ContainerWeightUnitEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ContainerWeightUnitEnum.KG,
+    )
+    tare_weight: Mapped[Optional[float]] = mapped_column(Numeric(12, 2), nullable=True)
 
+    # JSONB fields
+    container_details: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    return_location_info: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
+    # Grouping / allocation
+    sequencing_priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # Recommended truck
+    recommended_truck_type: Mapped[TruckTypeEnum] = mapped_column(
+        SAEnum(TruckTypeEnum, native_enum=False, length=50),
+        nullable=True,
+    )
+    recommended_axle_type: Mapped[TruckAxleTypeEnum] = mapped_column(
+        SAEnum(TruckAxleTypeEnum, native_enum=False, length=50),
+        nullable=True,
+    )
+    # Return info
+    is_returning: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
+    # Status
+    status: Mapped[ContainerStatusEnum] = mapped_column(
+        SAEnum(ContainerStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ContainerStatusEnum.CREATED,
+    )
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"
