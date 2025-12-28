@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends
 
-from src.api.endpoints import health, auth, admin, document, shipper, transporter, truck, organization, user,driver,gps_devices,price_quote
+from src.api.endpoints import container, health, auth, admin, document, shipper, transporter, truck, organization, user,driver,gps_devices,price_quote
 
 # auth dependency
 from src.core.security.dependencies import get_current_user
@@ -17,6 +17,7 @@ api_router.include_router(organization.router, prefix="/organization", tags=["Or
 api_router.include_router(user.router, prefix="/user", tags=["User"])
 api_router.include_router(document.router, prefix="/document", tags=["Document"])
 api_router.include_router(gps_devices.router, prefix="/gps-devices", tags=["GPS Devices"])
+api_router.include_router(container.router, prefix="/container", tags=["container"])
 
 # Protected routes
 protected_router = APIRouter(dependencies=[Depends(get_current_user)])
