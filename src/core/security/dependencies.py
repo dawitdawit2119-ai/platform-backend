@@ -4,6 +4,7 @@ from typing import Optional
 
 from src.core.security.jwt import decode_token
 from src.core.security.exceptions import InvalidTenantException
+from src.domain.enums.user import UserTypeEnum
 security = HTTPBearer(auto_error=False)
 
 
@@ -66,3 +67,6 @@ def get_current_user_tenant(
 
 # TODO REFACTOR if not required remove
 transporter_only = require_roles("transporter")
+shipper_only = require_roles(UserTypeEnum.SHIPPER.value)
+
+
