@@ -66,3 +66,4 @@ def get_current_user_tenant(
 
 # TODO REFACTOR if not required remove
 transporter_only = require_roles("transporter")
+shipper_only = require_roles("shipper")
