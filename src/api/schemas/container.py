@@ -63,8 +63,8 @@ class ContainerResponse(BaseModel):
     gross_weight_unit: ContainerWeightUnitEnum
     tare_weight: Optional[float] = None
 
-    container_details: Optional[dict] = None
-    return_location_info: Optional[dict] = None
+    container_details: Optional[ContainerDetails] = None
+    return_location_info: Optional[ReturnLocationInfo] = None
 
     sequencing_priority: Optional[int] = None
     recommended_truck_type: Optional[TruckTypeEnum] = None
