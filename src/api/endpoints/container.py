@@ -67,6 +67,20 @@ def create_container(payload: ContainerCreate, repo: ContainerRepository = Depen
         result=ContainerResponse.model_validate(container)
     )
 
+@router.get("/{id}")
+def get_container(
+    id: int,
+    repo: ContainerRepository = Depends(get_container_repo)
+    ):
+    container = repo.get(id)
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Container retrieved successfully",
+        result=ContainerResponse.model_validate(container)
+    )
+
+
 
 @router.patch("/{id}", response_model=GenericCUDResponse)
 def update_container(id: int, req: ContainerUpdate, repo: ContainerRepository = Depends(get_container_repo)):
