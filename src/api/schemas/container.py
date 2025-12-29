@@ -36,6 +36,7 @@ class ContainerCreate(BaseModel):
     return_location_info: Optional[ReturnLocationInfo] = None
 
     sequencing_priority: Optional[int] = Field(None, ge=1, le=10)
+    recommended_truck_type: Optional[TruckTypeEnum] = None
     is_returning: bool
 
 
@@ -51,6 +52,7 @@ class ContainerUpdate(BaseModel):
     return_location_info: Optional[ReturnLocationInfo] = None
 
     sequencing_priority: Optional[int] = Field(None, ge=1, le=10)
+    recommended_truck_type: Optional[TruckTypeEnum] = None
     is_returning: Optional[bool] = None
 
 
