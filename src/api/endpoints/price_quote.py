@@ -52,6 +52,23 @@ def list_quotes(
         per_page=per_page
     )
 
+@router.get("/{id}", response_model=PriceQuoteResponse)
+def get_quote(
+    id: int,
+    repo: PriceQuoteRepository = Depends(get_quote_repo)
+):
+    """
+    Get a single price quote by ID.
+    """
+    quote = repo.get(id)
+    if not quote:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Price quote not found",
+            code="QUOTE_NOT_FOUND"
+        )
+    return PriceQuoteResponse.model_validate(quote)
+
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_quote(payload: PriceQuoteCreate, repo: PriceQuoteRepository = Depends(get_quote_repo)):
     # ---- BUSINESS RULES ----
