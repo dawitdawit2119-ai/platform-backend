@@ -184,11 +184,11 @@ async def update_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
-    validate_extension_from_filename(file.filename)
+    file_ext = validate_extension_from_filename(file.filename)
     document: Document = repo_document.get(id= document_id)
     if file:
         document.file_path = str(await DocumentService.save_on_aws(file=file))
-    
+        document.file_ext = file_ext
     if document_type:
         document.document_type = document_type
     

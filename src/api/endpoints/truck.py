@@ -187,13 +187,14 @@ async def update_document(
     repo: TruckRepository = Depends(get_truck_repo)
 ):
     truck = repo.get(id = id)
-    validate_extension_from_filename(file.filename)
+    file_ext = validate_extension_from_filename(file.filename)
     document: Document = repo_document.get(id= document_id)
     if document.truck_id != truck.id: 
         raise HTTPException(status_code=403, detail="Forbidden: Document does not belong to the specified truck.")
     if file:
         document.file_path = str(await DocumentService.save_on_aws(file=file))
-    
+        document.file_ext = file_ext
+
     if document_type:
         document.document_type = document_type
     
