@@ -10,6 +10,7 @@ from src.api.schemas.generic import GenericCUDResponse, GenericResponse
 from src.api.schemas.truck import TruckCreate, TruckPaginatedResponse, TruckStatusEnum, TruckTypeEnum, TruckUpdate, TruckRead
 # from src.models.models import Truck
 from src.core.api_utils import build_filters
+from src.core.file_utils import validate_extension_from_filename
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
 from src.models.models import Document, Truck
 from src.repositories.dependencies import get_tenant_aware_repository
@@ -129,12 +130,15 @@ async def upload_document(
     repo: TruckRepository = Depends(get_truck_repo)
 ):
     truck = repo.get(id = id)
+    file_ext = validate_extension_from_filename(file.filename)
+
     # Create Document record
     document = {
         "document_type": document_type,
         "file_path": str(await DocumentService.save_on_aws(file=file)),
         "truck_id": id,
-        "entity_type": DocumentEntityType.TRUCK
+        "entity_type": DocumentEntityType.TRUCK,
+        "file_ext":file_ext,
     }
     return repo_document.create(document)
 
@@ -183,6 +187,7 @@ async def update_document(
     repo: TruckRepository = Depends(get_truck_repo)
 ):
     truck = repo.get(id = id)
+    validate_extension_from_filename(file.filename)
     document: Document = repo_document.get(id= document_id)
     if document.truck_id != truck.id: 
         raise HTTPException(status_code=403, detail="Forbidden: Document does not belong to the specified truck.")

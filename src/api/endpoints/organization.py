@@ -7,6 +7,7 @@ from src.api.schemas.document import DocumentResponse
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.organization import OrganizationPaginatedResponse, OrganizationRead, OrganizationCreate, OrganizationUpdate
 from src.core.api_utils import build_filters
+from src.core.file_utils import validate_extension_from_filename
 from src.core.security.dependencies import get_current_user_tenant
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
 from src.domain.enums.organization import OrganizationTypeEnum
@@ -127,11 +128,14 @@ async def upload_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
+    file_ext = validate_extension_from_filename(file.filename)
+
     # Create Document record
     document = {
         "document_type": document_type,
         "file_path": str(await DocumentService.save_on_aws(file=file)),
-        "entity_type": DocumentEntityType.ORGANIZATION
+        "entity_type": DocumentEntityType.ORGANIZATION,
+        "file_ext":file_ext,
     }
     return repo_document.create(document)
 
@@ -180,6 +184,7 @@ async def update_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
+    validate_extension_from_filename(file.filename)
     document: Document = repo_document.get(id= document_id)
     if file:
         document.file_path = str(await DocumentService.save_on_aws(file=file))
