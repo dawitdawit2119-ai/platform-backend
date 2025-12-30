@@ -2,6 +2,8 @@ from __future__ import annotations
 from enum import Enum
 
 
+#1 truck can load 2 - 20ft. container
+#  
 class ContainerSizeEnum(Enum):
     TWENTY_FEET = "twenty_feet"
     FORTY_FEET  = "forty_feet"
