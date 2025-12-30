@@ -331,3 +331,13 @@ class Document(Base, AuditMixin, TenantMixin):
     driver = relationship("Driver", back_populates="documents")
     organization = relationship("Organization", back_populates="documents")
     # tenant "organization" relationship + organization_id column come from TenantMixin (mandatory)
+
+
+
+class PasswordResetCode(Base, AuditMixin):
+    __tablename__ = "password_reset_codes"
+
+    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    code: Mapped[str] = mapped_column(String(250), nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=True)

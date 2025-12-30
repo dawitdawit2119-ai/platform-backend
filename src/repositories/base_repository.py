@@ -1,6 +1,7 @@
 from abc import ABC
+from datetime import datetime, time
 from typing import Generic, TypeVar, Optional, List, Dict, Any
-from sqlalchemy import func, select, update
+from sqlalchemy import func, inspect, select, update
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import NoResultFound
 from sqlalchemy import Select, String, Integer, Boolean, Date, DateTime, Enum
@@ -128,18 +129,71 @@ class BaseRepository(ABC, Generic[ModelType]):
             return obj
         return self._execute(action)
 
+    # def soft_delete(self, id: int) -> bool:
+    #     stmt = (
+    #         update(self.model)
+    #         .where(self.model.id == id, self.model.deleted.is_(False))
+    #         .values(deleted=True)
+    #     )
+    #     stmt = self._apply_tenant_scope(stmt)
+
+    #     result = self.db.execute(stmt)
+    #     self.db.commit()
+    #     return result.rowcount > 0
+    
+    def _get_unique_string_columns(self) -> List[tuple[str, int | None]]:
+        """
+        Returns:
+            List of (column_name, max_length)
+            max_length is None if the column has no length defined
+        """
+        unique_columns = {}
+
+        table = self.model.__table__
+
+        # Unique constraints
+        for constraint in table.constraints:
+            if constraint.__class__.__name__ == "UniqueConstraint":
+                for col in constraint.columns:
+                    if isinstance(col.type, String):
+                        unique_columns[col.name] = col.type.length
+
+        # Unique indexes
+        for index in table.indexes:
+            if index.unique:
+                for col in index.columns:
+                    if isinstance(col.type, String):
+                        unique_columns[col.name] = col.type.length
+
+        return [(name, length) for name, length in unique_columns.items()]
+    
     def soft_delete(self, id: int) -> bool:
-        stmt = (
-            update(self.model)
-            .where(self.model.id == id, self.model.deleted.is_(False))
-            .values(deleted=True)
-        )
-        stmt = self._apply_tenant_scope(stmt)
+        def action():
+            # Fetch instance (respect tenant + not deleted)
+            stmt = select(self.model).where(
+                self.model.id == id,
+                self.model.deleted.is_(False),
+            )
+            stmt = self._apply_tenant_scope(stmt)
+            obj = self.db.scalars(stmt).one()
 
-        result = self.db.execute(stmt)
-        self.db.commit()
-        return result.rowcount > 0
+            timestamp = datetime.utcnow().strftime("%y%m%d%H%M%S")
 
+            # Update unique STRING fields
+            for field, max_length  in self._get_unique_string_columns():
+                value = getattr(obj, field, None)
+                if value:
+                    new_Value = f"{value}_deleted_{timestamp}"
+                    setattr(obj, field, new_Value[:max_length])
+
+            obj.deleted = True
+
+            self.db.commit()
+            return True
+
+        return self._execute(action)
+    
+    
     def _apply_filters(self, stmt: Select, filters: Dict[str, Any]) -> Select:
         """
         Generic dynamic filter applicator.

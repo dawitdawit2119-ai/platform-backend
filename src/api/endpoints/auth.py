@@ -1,9 +1,11 @@
+from datetime import datetime, timedelta
+import random
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import select
-from src.api.schemas.auth import LoginRequest, UserMeResponse
+from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordWithCode, UserMeResponse
 from src.core.db.session import get_db
 from src.core.security.password import verify_password
 from src.core.security.jwt import (
@@ -11,12 +13,15 @@ from src.core.security.jwt import (
     create_refresh_token,
     decode_token,
 )
-from src.models.models import User
+from src.models.models import PasswordResetCode, User
+from src.repositories.dependencies import get_repository
 from src.repositories.user_repository import UserRepository
 from src.core.security.dependencies import get_current_user
 
 
 router = APIRouter()
+
+get_user_repo = get_repository(UserRepository)
 
 # TODO REFACTOR TO USE BASE REPO
 @router.post(
@@ -110,6 +115,8 @@ def logout(response: Response):
     )
     
     return {"message": "Successfully logged out"}
+
+
 @router.post(
     "/refresh",
     summary="Refresh access token",
@@ -206,3 +213,82 @@ def get_me(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found or does not belong to your organization",
         )
+
+@router.get(
+    "/reset_password",
+    summary="Password reset",
+    response_model=UserMeResponse,
+)
+def reset_password(
+    req: ResetPassword,
+    current_user_payload: dict = Depends(get_current_user),
+    repo: UserRepository = Depends(get_user_repo_for_me),
+):
+    user_id = int(current_user_payload["sub"])
+    repo.get(user_id)
+    
+
+
+@router.post("/password-reset/request")
+def request_password_reset(
+    req: ResetPassword,
+    current_user_payload: dict = Depends(get_current_user),
+    repo: UserRepository = Depends(get_user_repo_for_me),
+    ):
+    
+    user_id = int(current_user_payload["sub"])
+    user = repo.get(user_id)
+
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    code = f"{random.randint(0, 9999):06}"  # 4-digit code
+    expires_at = datetime.utcnow() + timedelta(hours=1)
+
+    reset_code = PasswordResetCode(
+        user_id=user.id,
+        code=code,
+        expires_at=expires_at
+    )
+
+
+
+    # TODO: send code via email or SMS
+    # print(f"Password reset code for {email}: {code}")
+
+    return {"message": "Password reset code sent"+code}
+
+
+from pydantic import BaseModel, Field
+from src.core.security import get_password_hash
+
+
+
+@router.post("/password-reset/confirm")
+def reset_password_with_code(
+    req: ResetPasswordWithCode,
+    repo: UserRepository = Depends(get_user_repo_for_me),
+    db: Session = Depends(get_db)
+):
+    
+    repo.
+    reset_entry = (
+        db.query(PasswordResetCode)
+        .filter(
+            PasswordResetCode.code == req.code,
+            PasswordResetCode.expires_at >= datetime.utcnow(),
+            PasswordResetCode.used.is_(False)
+        )
+        .first()
+    )
+
+    if not reset_entry:
+        raise HTTPException(status_code=400, detail="Invalid or expired code")
+
+    user = db.query(User).filter(User.id == reset_entry.user_id).first()
+    user.password = get_password_hash(req.new_password)
+
+    reset_entry.used = True
+    db.commit()
+
+    return {"message": "Password reset successfully"}
