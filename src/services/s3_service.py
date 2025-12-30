@@ -8,6 +8,7 @@ import boto3
 from botocore.exceptions import ClientError, BotoCoreError
 from fastapi import UploadFile, HTTPException, status
 from src.core.settings.settings import settings
+from src.core.file_utils import get_mime_type
 
 # from config import (
 #     S3_BUCKET_NAME,
@@ -123,8 +124,8 @@ class S3FileService:
             )
         print(object_key)
         return object_key
-    
-    async def generate_presigned_url(self, object_key: str, expiration: int = 3600) -> str:
+
+    async def generate_presigned_url(self, object_key: str,file_ext: str, expiration: int = 3600) -> str:
         """
         Generates a presigned URL for private files.
         
@@ -135,12 +136,14 @@ class S3FileService:
         Returns:
             str: Presigned URL
         """
+        content_type = get_mime_type(file_ext)
+
         try:
             url = self.s3_client.generate_presigned_url(
                 "get_object",
                 Params={"Bucket": S3_BUCKET_NAME, 
                         "Key": object_key, 
-                        "ResponseContentType": "application/pdf",
+                        "ResponseContentType": content_type,
                         "ResponseContentDisposition": "inline"},
                 ExpiresIn=expiration,
             )

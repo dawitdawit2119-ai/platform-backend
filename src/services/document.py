@@ -10,7 +10,7 @@ from src.api.schemas.document import DocumentResponse
 from src.models.models import Document
 from src.services.s3_service import S3FileService
 
-ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg", ".png", ".tiff"}
+ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg",".png"}
 # Directory to store uploaded files (change to S3 or cloud storage in production)
 UPLOAD_DIR = Path("uploads/documents")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
@@ -29,7 +29,7 @@ class DocumentService:
     @classmethod
     async def to_document_response(cls, doc: Document) -> DocumentResponse:
         # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)
-        presigned_url = await s3_service.generate_presigned_url(doc.file_path)
+        presigned_url = await s3_service.generate_presigned_url(doc.file_path,doc.file_ext)
         
         return DocumentResponse(
             id = doc.id,
