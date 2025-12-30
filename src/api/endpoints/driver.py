@@ -199,13 +199,13 @@ async def update_document(
     repo: DriverRepository = Depends(get_driver_repo)
 ):
     driver = repo.get(id = id)
-    file_ext = validate_extension_from_filename(file.filename)
 
     document: Document = repo_document.get(id= document_id)
 
     if document.driver_id != driver.id: 
         raise HTTPException(status_code=403, detail="Forbidden: Document does not belong to the specified driver.")
     if file:
+        file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
         document.file_ext = file_ext
     
