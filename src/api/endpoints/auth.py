@@ -295,7 +295,6 @@ def reset_password_with_code(
         raise HTTPException(status_code=404, detail="User does not exist")
 
     user.password = hash_password(req.new_password)
-    user.updated_at = datetime.now(timezone.utc)
     reset_entry.used = True
     repo.commit()
 
