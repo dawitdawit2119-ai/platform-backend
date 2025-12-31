@@ -12,7 +12,7 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.core.api_utils import build_filters
 from typing import Optional
 from src.services.document import DocumentService
-
+from src.core.file_utils import validate_extension_from_filename
 router = APIRouter( dependencies=[Depends(transporter_only)])
 get_driver_repo = get_tenant_aware_repository(DriverRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
@@ -141,12 +141,16 @@ async def upload_document(
     repo: DriverRepository = Depends(get_driver_repo)
 ):
     driver = repo.get(id = id)
+    # Validate file and get the extension
+    file_ext = validate_extension_from_filename(file.filename)
     # Create Document record
     document = {
         "document_type": document_type,
         "file_path": str(await DocumentService.save_on_aws(file=file)),
         "driver_id": id,
-        "entity_type": DocumentEntityType.DRIVER
+        "entity_type": DocumentEntityType.DRIVER,
+        "file_ext": file_ext,          # store the extension
+
     }
     return repo_document.create(document)
 
@@ -195,12 +199,15 @@ async def update_document(
     repo: DriverRepository = Depends(get_driver_repo)
 ):
     driver = repo.get(id = id)
+
     document: Document = repo_document.get(id= document_id)
 
     if document.driver_id != driver.id: 
         raise HTTPException(status_code=403, detail="Forbidden: Document does not belong to the specified driver.")
     if file:
+        file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
+        document.file_ext = file_ext
     
     if document_type:
         document.document_type = document_type
