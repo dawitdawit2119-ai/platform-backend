@@ -17,7 +17,11 @@ class LoginResponse(BaseModel):
     expires_in: int
 
 class ResetPassword(BaseModel):
+    new_password: str = Field(..., min_length=8)
     old_password: str = Field(..., min_length=8)
+
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
 
 class ResetPasswordWithCode(BaseModel):
     code: str = Field(..., min_length=4, max_length=10)

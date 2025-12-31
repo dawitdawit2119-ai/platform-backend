@@ -5,7 +5,7 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import select
-from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordWithCode, UserMeResponse
+from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.core.db.session import get_db
 from src.core.security.password import hash_password, verify_password
 from src.core.security.jwt import (
@@ -217,23 +217,37 @@ def get_me(
             detail="User not found or does not belong to your organization",
         )    
 
+@router.post("/password-reset")
+def password_reset(
+    req: ResetPassword,
+    current_user_payload: dict = Depends(get_current_user),
+    repo: UserRepository = Depends(get_user_repo)
+    ):
+    
+    user_id = int(current_user_payload["sub"])
+    user = repo.get_user(id=user_id)
+    if not user:
+        raise HTTPException(status_code=403, detail="User not found")
+    
+    if not verify_password(req.old_password, user.password):
+        raise HTTPException(status_code=403, detail="Unauthorized incorrect old password")
+    
+    user.password = hash_password(req.new_password)
+    repo.commit()
+
+    return {"message": "Password reset successfully"}
+
 
 @router.post("/password-reset/request")
 def request_password_reset(
-    req: ResetPassword,
-    current_user_payload: dict = Depends(get_current_user),
+    req: ResetPasswordRequest,
     repo: UserRepository = Depends(get_user_repo),
     repo_otp : OtpRepository = Depends(get_otp_repo)    
     ):
     
-    user_id = int(current_user_payload["sub"])
-    user = repo.get(user_id)
-
+    user = repo.get_by_email(email=req.email)
     if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    if not verify_password(req.old_password, user.password):
-        raise HTTPException(status_code=403, detail="Unauthorized")
+        raise HTTPException(status_code=404, detail="No user with this email")
 
     otp = f"{random.randint(0, 9999):06}"
     expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
@@ -243,7 +257,6 @@ def request_password_reset(
         code=otp,
         expires_at=expires_at
     )
-
     repo_otp.create(
         obj_in=repo_otp.model_to_dict(new_otp)
     )
@@ -261,22 +274,20 @@ def request_password_reset(
 @router.post("/password-reset/confirm")
 def reset_password_with_code(
     req: ResetPasswordWithCode,
-    current_user_payload: dict = Depends(get_current_user),
     repo: UserRepository = Depends(get_user_repo),
     repo_otp : OtpRepository = Depends(get_otp_repo)
 ):
     
-    user_id = int(current_user_payload["sub"])
-    reset_entry = repo_otp.get_code(code=req.code, user_id=user_id)
-
+    reset_entry: Otp = repo_otp.get_code(code=req.code)
     if not reset_entry:
         raise HTTPException(status_code=400, detail="Invalid or expired code")
 
-    user: User = repo.get_user(id=user_id)
+    user: User = repo.get_user(id=reset_entry.user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User does not exist")
 
     user.password = hash_password(req.new_password)
     reset_entry.used = True
-
     repo.commit()
 
     return {"message": "Password reset successfully"}
