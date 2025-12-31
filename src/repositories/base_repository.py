@@ -56,7 +56,7 @@ class BaseRepository(ABC, Generic[ModelType]):
         return stmt.where(self.model.deleted.in_(deleted))
 
     # === CRUD Operations ===
-
+    
     def create(self, obj_in: Dict[str, Any]) -> ModelType:
         def action():
             data = obj_in.copy()
@@ -284,3 +284,21 @@ class BaseRepository(ABC, Generic[ModelType]):
         
         
         self.db.refresh(instance)
+
+
+    # def model_to_dict(self, obj):
+    #     return {c.key: getattr(obj, c.key) for c in inspect(obj).mapper.column_attrs}
+    
+    def model_to_dict(self, obj, include_relationships=False):
+        result = {c.key: getattr(obj, c.key) for c in inspect(obj).mapper.column_attrs}
+
+        if include_relationships:
+            for name, relation in inspect(obj).mapper.relationships.items():
+                related_obj = getattr(obj, name)
+                if related_obj is None:
+                    result[name] = None
+                elif relation.uselist:
+                    result[name] = [self.model_to_dict(o) for o in related_obj]
+                else:
+                    result[name] = self.model_to_dict(related_obj)
+        return result

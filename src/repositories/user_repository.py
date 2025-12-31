@@ -69,3 +69,6 @@ class UserRepository(BaseRepository[User]):
         def action():
             return self.db.scalar(stmt)
         return self._execute(action)
+    
+    def get_user(self, id: int):
+        return self.db.query(User).filter(User.id == id).first()

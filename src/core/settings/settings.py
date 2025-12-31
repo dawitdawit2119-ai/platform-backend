@@ -21,7 +21,13 @@ class Settings(BaseSettings):
     s3_region: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    mail_username: str
+    mail_password: str
+    mail_from: str
+    mail_port: int
+    mail_server: str
 
+    company_name: str
     model_config = SettingsConfigDict(env_file=".env")
   
 
