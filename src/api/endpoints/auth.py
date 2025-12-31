@@ -230,7 +230,7 @@ def password_reset(
     if not user:
         raise HTTPException(status_code=403, detail="User not found")
     
-    if not verify_password(req.old_password, user.password):
+    if not verify_password(req.current_password, user.password):
         raise HTTPException(status_code=403, detail="Unauthorized incorrect old password")
     
     user.password = hash_password(req.new_password)

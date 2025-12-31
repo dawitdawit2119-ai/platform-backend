@@ -18,7 +18,7 @@ class LoginResponse(BaseModel):
 
 class ResetPassword(BaseModel):
     new_password: str = Field(..., min_length=8)
-    old_password: str = Field(..., min_length=8)
+    current_password: str = Field(..., min_length=8)
 
 class ResetPasswordRequest(BaseModel):
     email: EmailStr
