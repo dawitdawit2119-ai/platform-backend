@@ -34,6 +34,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         Response dictionary with execution results
     """
     logger.info("Document expiration cron job started")
+    print("Document expiration cron job started")
     logger.info(f"Event: {json.dumps(event)}")
     
     db: SessionLocal = None
@@ -46,7 +47,7 @@ def lambda_handler(event: Dict[str, Any], context: Any) -> Dict[str, Any]:
         result = DocumentExpirationService.expire_documents(db)
         
         logger.info(f"Expiration job completed: {json.dumps(result)}")
-        
+        print(f"Expiration job completed: {json.dumps(result)}")
         return {
             "statusCode": 200,
             "body": json.dumps({

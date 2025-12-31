@@ -1,0 +1,20 @@
+# Lambda-specific requirements
+# Note: Use psycopg2-binary for Lambda (smaller, no compilation needed)
+# Match versions with main requirements.txt where possible
+
+# Database
+psycopg2-binary==2.9.11
+SQLAlchemy==2.0.45
+
+# Core dependencies
+pydantic==2.12.5
+pydantic-settings==2.12.0
+pydantic-core==2.41.5
+
+# AWS SDK (usually included in Lambda runtime, but explicit for clarity)
+boto3==1.42.16
+
+# Utilities
+python-dateutil==2.9.0.post0
+typing-extensions==4.15.0
+

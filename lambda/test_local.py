@@ -1,7 +1,6 @@
 """
 Local testing script for document expiration Lambda handler.
-
-Run this to test the handler locally before deploying to AWS.
+.
 """
 import os
 import sys

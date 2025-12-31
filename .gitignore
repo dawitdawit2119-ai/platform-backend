@@ -92,3 +92,6 @@ docker-compose.override.yml
 tmp/
 .pdf
 uploads/
+
+.aws-sam/
+samconfig.toml
