@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Document Expired</h2>
+
+<p>Your document <strong>{{ document_name }}</strong> has expired.</p>
+
+<p>Expiration date: {{ expired_at }}</p>
+
+<p>Reason: {{ rejection_reason }}</p>
+{% endblock %}

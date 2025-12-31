@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, computed_field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field
 
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 
@@ -16,7 +16,17 @@ class LoginResponse(BaseModel):
     role: str
     expires_in: int
 
+class ResetPassword(BaseModel):
+    new_password: str = Field(..., min_length=8)
+    current_password: str = Field(..., min_length=8)
 
+class ResetPasswordRequest(BaseModel):
+    email: EmailStr
+
+class ResetPasswordWithCode(BaseModel):
+    code: str = Field(..., min_length=4, max_length=10)
+    new_password: str = Field(..., min_length=8)
+    
 class UserMeResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
