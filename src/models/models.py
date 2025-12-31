@@ -322,7 +322,7 @@ class Document(Base, AuditMixin, TenantMixin):
         default=DocumentStatusEnum.PENDING
     )
     file_path: Mapped[str] = mapped_column(nullable=False)
-    file_ext: Mapped[str] = mapped_column(nullable=True)
+    file_ext: Mapped[str] = mapped_column(nullable=False)
 
     # Polymorphic ownership (separate from tenant organization)
     truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"), nullable=True)
