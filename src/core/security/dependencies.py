@@ -83,7 +83,7 @@ def get_current_user(
         if iat < updated_at_ts:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Your token was invalidated due to a password change. Please login again.",
+                detail="Please sign in again",
             )
 
         return payload
