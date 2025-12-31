@@ -323,7 +323,8 @@ class Document(Base, AuditMixin, TenantMixin):
     )
     file_path: Mapped[str] = mapped_column(nullable=False)
     file_ext: Mapped[str] = mapped_column(nullable=False)
-
+    expired_at: Mapped[Optional[datetime]]=mapped_column(DateTime(timezone=True),nullable=True)
+    rejection_reason:Mapped[Optional[str]]=mapped_column(String(500),nullable=True)
     # Polymorphic ownership (separate from tenant organization)
     truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"), nullable=True)
     driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"), nullable=True)
