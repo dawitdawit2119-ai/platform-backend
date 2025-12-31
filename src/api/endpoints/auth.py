@@ -19,7 +19,7 @@ from src.repositories.dependencies import get_repository
 from src.repositories.passwordresetcode_repository import PasswordResetCodRepository
 from src.repositories.user_repository import UserRepository
 from src.core.security.dependencies import get_current_user
-
+from src.core.settings.settings import settings
 
 router = APIRouter()
 
@@ -235,8 +235,8 @@ def request_password_reset(
     if not verify_password(req.old_password, user.password):
         raise HTTPException(status_code=403, detail="Unauthorized")
 
-    code = f"{random.randint(0, 9999):06}"  # 4-digit code
-    expires_at = datetime.utcnow() + timedelta(hours=1)
+    code = f"{random.randint(0, 9999):06}"
+    expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
 
     new_reset_code = PasswordResetCode(
         user_id=user.id,
