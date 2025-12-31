@@ -14,9 +14,9 @@ from src.core.security.jwt import (
     decode_token,
 )
 from src.email.service import EmailTemplateService
-from src.models.models import PasswordResetCode, User
+from src.models.models import Otp, User
 from src.repositories.dependencies import get_repository
-from src.repositories.passwordresetcode_repository import PasswordResetCodRepository
+from src.repositories.otp_repository import OtpRepository
 from src.repositories.user_repository import UserRepository
 from src.core.security.dependencies import get_current_user
 from src.core.settings.settings import settings
@@ -24,7 +24,7 @@ from src.core.settings.settings import settings
 router = APIRouter()
 
 get_user_repo = get_repository(UserRepository)
-get_passwordresetcode_repo = get_repository(PasswordResetCodRepository)
+get_otp_repo = get_repository(OtpRepository)
 
 # TODO REFACTOR TO USE BASE REPO
 @router.post(
@@ -222,8 +222,8 @@ def get_me(
 def request_password_reset(
     req: ResetPassword,
     current_user_payload: dict = Depends(get_current_user),
-    repo: UserRepository = Depends(get_user_repo_for_me),
-    repo_passwordresetcode: PasswordResetCodRepository = Depends(get_passwordresetcode_repo)
+    repo: UserRepository = Depends(get_user_repo),
+    repo_otp : OtpRepository = Depends(get_otp_repo)    
     ):
     
     user_id = int(current_user_payload["sub"])
@@ -235,23 +235,23 @@ def request_password_reset(
     if not verify_password(req.old_password, user.password):
         raise HTTPException(status_code=403, detail="Unauthorized")
 
-    code = f"{random.randint(0, 9999):06}"
+    otp = f"{random.randint(0, 9999):06}"
     expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
 
-    new_reset_code = PasswordResetCode(
+    new_otp = Otp(
         user_id=user.id,
-        code=code,
+        code=otp,
         expires_at=expires_at
     )
 
-    repo_passwordresetcode.create(
-        obj_in=repo_passwordresetcode.model_to_dict(new_reset_code)
+    repo_otp.create(
+        obj_in=repo_otp.model_to_dict(new_otp)
     )
 
     EmailTemplateService.send_password_reset(
         to_email= user.email,
           user_name=user.first_name+" "+user.last_name,
-          reset_code=code)
+          reset_code=otp)
     
     return {"message": "Password reset code sent please check your email"}
 
@@ -262,12 +262,12 @@ def request_password_reset(
 def reset_password_with_code(
     req: ResetPasswordWithCode,
     current_user_payload: dict = Depends(get_current_user),
-    repo: UserRepository = Depends(get_user_repo_for_me),
-    repo_passwordresetcode: PasswordResetCodRepository = Depends(get_passwordresetcode_repo)
+    repo: UserRepository = Depends(get_user_repo),
+    repo_otp : OtpRepository = Depends(get_otp_repo)
 ):
     
     user_id = int(current_user_payload["sub"])
-    reset_entry = repo_passwordresetcode.get_code(code=req.code, user_id=user_id)
+    reset_entry = repo_otp.get_code(code=req.code, user_id=user_id)
 
     if not reset_entry:
         raise HTTPException(status_code=400, detail="Invalid or expired code")

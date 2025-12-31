@@ -336,10 +336,10 @@ class Document(Base, AuditMixin, TenantMixin):
 
 
 
-class PasswordResetCode(Base, AuditMixin):
-    __tablename__ = "password_reset_codes"
+class Otp(Base, AuditMixin):
+    __tablename__ = "otp"
 
     user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     code: Mapped[str] = mapped_column(String(250), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=True)
+    used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
