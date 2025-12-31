@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import random
 import string
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
@@ -286,11 +286,10 @@ def reset_password_with_code(
     repo: UserRepository = Depends(get_user_repo),
     repo_otp : OtpRepository = Depends(get_otp_repo)
 ):
-    
+
     reset_entry: Otp = repo_otp.get_code(code=req.code)
     if not reset_entry:
         raise HTTPException(status_code=400, detail="Invalid or expired code")
-
     user: User = repo.get_user(id=reset_entry.user_id)
     if not user:
         raise HTTPException(status_code=404, detail="User does not exist")
