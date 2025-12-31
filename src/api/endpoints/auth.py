@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 import random
+import string
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -238,6 +239,14 @@ def password_reset(
     return {"message": "Password reset successfully"}
 
 
+def generate_otp_code()-> str:
+    length = 6  # desired OTP length
+    chars = string.ascii_uppercase + string.digits  # A-Z and 0-9 only
+
+    otp = ''.join(random.choices(chars, k=length))
+
+    return otp
+
 @router.post("/password-reset/request")
 def request_password_reset(
     req: ResetPasswordRequest,
@@ -249,12 +258,12 @@ def request_password_reset(
     if not user:
         raise HTTPException(status_code=404, detail="No user with this email")
 
-    otp = f"{random.randint(0, 9999):06}"
+    otp_code = generate_otp_code()
     expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
 
     new_otp = Otp(
         user_id=user.id,
-        code=otp,
+        code=otp_code,
         expires_at=expires_at
     )
     repo_otp.create(
@@ -264,7 +273,7 @@ def request_password_reset(
     EmailTemplateService.send_password_reset(
         to_email= user.email,
           user_name=user.first_name+" "+user.last_name,
-          reset_code=otp)
+          reset_code=otp_code)
     
     return {"message": "Password reset code sent please check your email"}
 
