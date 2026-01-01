@@ -1,5 +1,6 @@
 # repositories/item.py
 from typing import Any, Dict, List, Mapping, Optional, Union
+from pydantic import EmailStr
 from sqlalchemy import Column, Select, func, select
 from sqlalchemy.sql.elements import BinaryExpression
 from src.models.models import User
@@ -69,3 +70,9 @@ class UserRepository(BaseRepository[User]):
         def action():
             return self.db.scalar(stmt)
         return self._execute(action)
+    
+    def get_user(self, id: int):
+        return self.db.query(User).filter(User.id == id).first()
+    
+    def get_by_email(self, email: EmailStr):
+        return self.db.query(User).filter(User.email == email).first()

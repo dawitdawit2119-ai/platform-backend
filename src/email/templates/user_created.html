@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Welcome {{ user_name }}</h2>
+
+<p>Your account has been created successfully.</p>
+
+<p><strong>Email:</strong> {{ email }}</p>
+<p><strong>Temporary Password:</strong> {{ temporary_password }}</p>
+
+<p>Please change your password after first login.</p>
+{% endblock %}

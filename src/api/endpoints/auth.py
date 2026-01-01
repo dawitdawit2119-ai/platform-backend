@@ -1,22 +1,31 @@
+from datetime import datetime, timedelta, timezone
+import random
+import string
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
 from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import select
-from src.api.schemas.auth import LoginRequest, UserMeResponse
+from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.core.db.session import get_db
-from src.core.security.password import verify_password
+from src.core.security.password import hash_password, verify_password
 from src.core.security.jwt import (
     create_access_token,
     create_refresh_token,
     decode_token,
 )
-from src.models.models import User
+from src.email.service import EmailTemplateService
+from src.models.models import Otp, User
+from src.repositories.dependencies import get_repository
+from src.repositories.otp_repository import OtpRepository
 from src.repositories.user_repository import UserRepository
 from src.core.security.dependencies import get_current_user
-
+from src.core.settings.settings import settings
 
 router = APIRouter()
+
+get_user_repo = get_repository(UserRepository)
+get_otp_repo = get_repository(OtpRepository)
 
 # TODO REFACTOR TO USE BASE REPO
 @router.post(
@@ -110,6 +119,8 @@ def logout(response: Response):
     )
     
     return {"message": "Successfully logged out"}
+
+
 @router.post(
     "/refresh",
     summary="Refresh access token",
@@ -205,4 +216,86 @@ def get_me(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found or does not belong to your organization",
-        )
+        )    
+
+@router.post("/password-reset")
+def password_reset(
+    req: ResetPassword,
+    current_user_payload: dict = Depends(get_current_user),
+    repo: UserRepository = Depends(get_user_repo)
+    ):
+    
+    user_id = int(current_user_payload["sub"])
+    user = repo.get_user(id=user_id)
+    if not user:
+        raise HTTPException(status_code=403, detail="User not found")
+    
+    if not verify_password(req.current_password, user.password):
+        raise HTTPException(status_code=403, detail="Unauthorized incorrect old password")
+    
+    user.password = hash_password(req.new_password)
+    repo.commit()
+
+    return {"message": "Password reset successfully"}
+
+
+def generate_otp_code()-> str:
+    length = 6  # desired OTP length
+    chars = string.ascii_uppercase + string.digits  # A-Z and 0-9 only
+
+    otp = ''.join(random.choices(chars, k=length))
+
+    return otp
+
+@router.post("/password-reset/request")
+def request_password_reset(
+    req: ResetPasswordRequest,
+    repo: UserRepository = Depends(get_user_repo),
+    repo_otp : OtpRepository = Depends(get_otp_repo)    
+    ):
+    
+    user = repo.get_by_email(email=req.email)
+    if not user:
+        raise HTTPException(status_code=404, detail="No user with this email")
+
+    otp_code = generate_otp_code()
+    expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
+
+    new_otp = Otp(
+        user_id=user.id,
+        code=otp_code,
+        expires_at=expires_at
+    )
+    repo_otp.create(
+        obj_in=repo_otp.model_to_dict(new_otp)
+    )
+
+    EmailTemplateService.send_password_reset(
+        to_email= user.email,
+          user_name=user.first_name+" "+user.last_name,
+          reset_code=otp_code)
+    
+    return {"message": "Password reset code sent please check your email"}
+
+
+
+
+@router.post("/password-reset/confirm")
+def reset_password_with_code(
+    req: ResetPasswordWithCode,
+    repo: UserRepository = Depends(get_user_repo),
+    repo_otp : OtpRepository = Depends(get_otp_repo)
+):
+
+    reset_entry: Otp = repo_otp.get_code(code=req.code)
+    if not reset_entry:
+        raise HTTPException(status_code=400, detail="Invalid or expired code")
+    user: User = repo.get_user(id=reset_entry.user_id)
+    if not user:
+        raise HTTPException(status_code=404, detail="User does not exist")
+
+    user.password = hash_password(req.new_password)
+    reset_entry.used = True
+    repo.commit()
+
+    return {"message": "Password reset successfully"}
