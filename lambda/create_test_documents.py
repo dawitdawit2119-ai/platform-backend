@@ -1,14 +1,13 @@
-"""
-Create test documents for testing document expiration.
 
-This script creates sample documents with various expiration dates.
-"""
 import os
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
 from datetime import datetime, timezone, timedelta
+import tzlocal
 
+local_tz = tzlocal.get_localzone()
+now_local = datetime.now(local_tz)
 # Add project root to path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
@@ -103,11 +102,24 @@ def create_test_documents():
             rejection_reason="Manually expired",
             organization_id=org_id
         )
-        
-        db.add_all([doc1, doc2, doc3, doc4, doc5])
+        doc6 = Document(
+        document_type=DocumentTypeEnum.ID,
+    entity_type=DocumentEntityType.DRIVER,
+    status=DocumentStatusEnum.APPROVED,
+    file_path="test/will_expired_after_2minutes.pdf",
+    file_ext="pdf",
+    expired_at=datetime.now(timezone.utc) + timedelta(minutes=2),
+  
+    organization_id=org_id
+)
+        db.add_all([doc1, doc2, doc3, doc4, doc5,doc6])
         db.commit()
         
         print("\n✅ Test documents created!")
+        print(datetime.now(timezone.utc)+timedelta(minutes=2))
+        target = datetime.fromisoformat("2026-01-01 07:18:28.500203+00:00")
+        
+        print(target - datetime.now(timezone.utc))
         print(f"  📄 Document 1 (expired yesterday): ID {doc1.id}, Status: {doc1.status.value}")
         print(f"  📄 Document 2 (expired today): ID {doc2.id}, Status: {doc2.status.value}")
         print(f"  📄 Document 3 (expires tomorrow): ID {doc3.id}, Status: {doc3.status.value}")

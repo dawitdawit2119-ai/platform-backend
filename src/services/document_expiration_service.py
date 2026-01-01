@@ -8,17 +8,13 @@ from src.domain.enums.document import DocumentStatusEnum
 
 
 
-
+# servie class for docuemtn expiration , process doucments only with expired at set (not null).
 class DocumentExpirationService:
     REJECTION_REASON= "Document expired by daily scheduler"
-
+ 
     @staticmethod
     def expire_documents(db:Session)->dict:
-        """Process documents only with expired_at set (not null).
         
-        Finds documents with status APPROVED or PENDING that have passed their expiration date
-        and marks them as IN_ACTIVE with a rejection reason.
-        """
         now = datetime.now(timezone.utc)
 
         stmt = select(Document).where(and_(
@@ -33,7 +29,7 @@ class DocumentExpirationService:
         expired_count = 0
 
         for doc in expired_docs:
-            if doc.status != DocumentStatusEnum.IN_ACTIVE:  # Idempotent operation
+            if doc.status != DocumentStatusEnum.IN_ACTIVE:  # idempotent operation
                 doc.status = DocumentStatusEnum.IN_ACTIVE
                 doc.rejection_reason = DocumentExpirationService.REJECTION_REASON
                 expired_count += 1
