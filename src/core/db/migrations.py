@@ -1,9 +1,9 @@
-import logging
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, text
-import os
 from src.core.settings.settings import settings
+
+
 LOCK_ID = 987654  # constant across all instances
 
 def run_migrations():

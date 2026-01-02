@@ -44,10 +44,7 @@ async def lifespan(app: FastAPI):
     Run database migrations during application startup.
     Note: For asynchronous engines, you need specific async handling in env.py.
     """
-    print("Migration started")
     run_migrations()
-    print("Migration completed")
-
     yield
     # Code after yield runs during application shutdown (optional)
 
@@ -62,14 +59,6 @@ app = FastAPI(
     **swagger_kwargs,
     lifespan=lifespan
 )
-
-
-# @app.on_event("startup")
-# def startup_event():
-#     # do NOT catch exceptions here
-#     # Any exception will stop app startup
-#     run_migrations()
-
 
 
 if use_local_swagger:
