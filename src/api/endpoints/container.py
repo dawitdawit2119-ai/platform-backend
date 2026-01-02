@@ -34,6 +34,7 @@ def list_containers(
     container_size: Optional[ContainerSizeEnum] = None,
     truck_type: Optional[TruckTypeEnum] = None,
     axle_type: Optional[TruckAxleTypeEnum] = None,
+    ship_id:Optional[int] = None,
 
     repo: ContainerRepository = Depends(get_container_repo),
 ):
@@ -43,6 +44,8 @@ def list_containers(
         "container_size": container_size.value if container_size else None,
         "recommended_truck_type": truck_type.value if truck_type else None,
         "recommended_axle_type": axle_type.value if axle_type else None,
+        "ship_id": ship_id,
+
     }
 
     items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)

@@ -73,6 +73,7 @@ class ContainerResponse(BaseModel):
     recommended_axle_type: Optional[TruckAxleTypeEnum] = None
     is_returning: bool
     status: ContainerStatusEnum
+    ship_id:Optional[int] = None
 
     model_config = {
         "from_attributes": True
