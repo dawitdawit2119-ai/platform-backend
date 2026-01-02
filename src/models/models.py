@@ -130,7 +130,7 @@ class Ship(Base, AuditMixin, TenantMixin):
     shipper = relationship("Organization", foreign_keys=[shipper_id])
     ship_items = relationship("ShipItem", back_populates="ship")
     ship_documents = relationship("ShipDocument", back_populates="ship")
-    containers = relationship("Container", back_populates="ship",passive_deletes=True)
+    containers = relationship("Container", back_populates="ship")
 
 
 
@@ -284,7 +284,7 @@ class Container(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=ContainerStatusEnum.CREATED,
     )
-    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id", ondelete="SET NULL"), nullable=True)
+    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"), nullable=True)
     ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
