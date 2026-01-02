@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     mail_port: int
     mail_server: str
     otp_validity_minutes: int = 60
+    enable_auto_migration: bool = False
 
     company_name: str
     model_config = SettingsConfigDict(env_file=".env")

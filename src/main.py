@@ -1,3 +1,4 @@
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -6,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from src.core.db.migrations import run_migrations
 from src.core.exception.database_exceptions import DatabaseException
 from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
@@ -36,6 +38,17 @@ if use_local_swagger:
         "swagger_ui_css_url": "/static/swagger/swagger-ui.css",
     }
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """
+    Run database migrations during application startup.
+    Note: For asynchronous engines, you need specific async handling in env.py.
+    """
+    run_migrations()
+    yield
+    # Code after yield runs during application shutdown (optional)
+
+
 app = FastAPI(
     title="Platform Backend API",
     description="B2B Freight App - Organization-level Onboarding API",
@@ -44,7 +57,9 @@ app = FastAPI(
     redoc_url="/redoc",
     openapi_url="/openapi.json",
     **swagger_kwargs,
+    lifespan=lifespan
 )
+
 
 if use_local_swagger:
     app.mount("/static/swagger", StaticFiles(directory=SWAGGER_DIR), name="swagger")
