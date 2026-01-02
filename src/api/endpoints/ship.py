@@ -1,0 +1,163 @@
+from fastapi import APIRouter, Depends, Query, status
+from typing import List, Optional
+from src.domain.enums.location import LocationEnum
+from src.domain.enums.ship import ShipStatusEnum
+from src.repositories.dependencies import get_tenant_aware_repository
+from src.repositories.ship_repository import ShipRepository
+from src.repositories.container_repository import ContainerRepository
+
+from src.core.security.dependencies import shipper_only
+from src.core.exceptions import CustomHTTPException
+from src.api.schemas.ship import (
+    ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest
+)
+from src.api.schemas.generic import GenericCUDResponse
+
+router = APIRouter(dependencies=[Depends(shipper_only)])
+get_ship_repo = get_tenant_aware_repository(ShipRepository)
+get_container_repo = get_tenant_aware_repository(ContainerRepository)
+
+
+# restricted statuses where update/delete is not allowed
+RESTRICTED_STATUSES = [
+    ShipStatusEnum.IN_TRANSIT,
+    ShipStatusEnum.DELIVERED,
+    ShipStatusEnum.COMPLETED
+]
+
+
+@router.get("/", response_model=ShipPaginatedResponse)
+def list_ships(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+
+    origin: Optional[LocationEnum] = None,
+    destination: Optional[LocationEnum] = None,
+    status: Optional[ShipStatusEnum] = None,
+
+    repo: ShipRepository = Depends(get_ship_repo),
+):
+    filters = {
+        "origin": origin.value if origin else None,
+        "destination": destination.value if destination else None,
+        "status": status.value if status else None,
+    }
+
+
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+
+    return ShipPaginatedResponse(
+        status=True,
+        message="Ships fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
+
+
+@router.post("/", status_code=status.HTTP_201_CREATED)
+def create_ship(payload: ShipCreate, repo: ShipRepository = Depends(get_ship_repo)):
+    ship = repo.create(payload.model_dump())
+    return GenericCUDResponse(
+        status=True,
+        success_message="Ship created successfully",
+        result=ShipResponse.model_validate(ship)
+    )
+
+
+@router.get("/{id}", response_model=ShipResponse)
+def get_ship(id: int, repo: ShipRepository = Depends(get_ship_repo)):
+    ship = repo.get(id)
+    return ShipResponse.model_validate(ship)
+
+
+@router.patch("/{id}", response_model=GenericCUDResponse)
+def update_ship(id: int, req: ShipUpdate, repo: ShipRepository = Depends(get_ship_repo)):
+    ship = repo.get(id)
+
+    if ship.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot update ship with status {ship.status.value}",
+            code="SHIP_RESTRICTED_STATUS"
+        )
+
+    updated = repo.update(id, req.model_dump(exclude_unset=True))
+    return GenericCUDResponse(
+        status=True,
+        success_message="Ship updated successfully",
+        result=ShipResponse.model_validate(updated)
+    )
+
+
+@router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ship(
+     id: int,
+     repo: ShipRepository = Depends(get_ship_repo),
+     container_repo: ContainerRepository = Depends(get_container_repo),
+     ):
+    ship = repo.get(id)
+
+    if ship.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot delete ship with status {ship.status.value}",
+            code="SHIP_RESTRICTED_STATUS"
+        )
+    # Free associated containers by setting ship_id to None
+    for container in ship.containers:
+        container_repo.update(container.id, {"ship_id": None})
+    repo.soft_delete(id)
+    return
+
+@router.post("/{ship_id}/containers", response_model=GenericCUDResponse)
+def assign_containers_to_ship(
+    ship_id: int,
+    payload: AssignContainersRequest,
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
+):
+    ship = ship_repo.get(ship_id)
+    containers = [container_repo.get(c_id) for c_id in payload.container_ids]
+
+    for container in containers:
+        if container.ship_id is not None:
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Container {container.id} is already assigned to ship {container.ship_id}",
+                code="CONTAINER_ALREADY_ASSIGNED"
+            )
+
+    for container in containers:
+        container_repo.update(container.id, {"ship_id": ship.id})
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"{len(containers)} container(s) assigned to ship {ship_id}",
+        result=None
+    )
+
+
+@router.delete("/{ship_id}/containers/{container_id}", status_code=status.HTTP_204_NO_CONTENT)
+def remove_container_from_ship(
+    ship_id: int,
+    container_id: int,
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
+):
+    ship = ship_repo.get(ship_id)
+    container = container_repo.get(container_id)
+    # Check assignment
+    if container.ship_id != ship.id:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Container {container_id} is not assigned to ship {ship_id}",
+            code="CONTAINER_NOT_ASSIGNED"
+        )
+
+    # Unassign via repository
+    container_repo.update(container_id, {"ship_id": None})
+
+    return  # 204 No Content
