@@ -17,6 +17,7 @@ from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.domain.enums.container import ContainerSizeEnum,ContainerTypeEnum,ContainerWeightUnitEnum,ContainerStatusEnum
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import  LocationEnum
+from src.domain.enums.ship import ShipStatusEnum
 
 
 class AuditMixin:
@@ -106,9 +107,33 @@ class ShipperUser(Base):
 class Ship(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship"
     shipper_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
+    origin: Mapped[LocationEnum] = mapped_column(
+        SAEnum(LocationEnum, native_enum=False, length=100),
+        nullable=False,
+    )
+    destination: Mapped[LocationEnum] = mapped_column(
+        SAEnum(LocationEnum, native_enum=False, length=100),
+        nullable=False,
+    )
+    pickup_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    delivery_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # JSONB fields
+    pickup_facility: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    delivery_facility: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    shipment_details: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+    status: Mapped[ShipStatusEnum] = mapped_column(
+        SAEnum(ShipStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ShipStatusEnum.CREATED,
+    )
     shipper = relationship("Organization", foreign_keys=[shipper_id])
     ship_items = relationship("ShipItem", back_populates="ship")
     ship_documents = relationship("ShipDocument", back_populates="ship")
+    containers = relationship("Container", back_populates="ship",passive_deletes=True)
+
+
+
 
 
 class ShipItem(Base, AuditMixin, TenantMixin):
@@ -259,6 +284,8 @@ class Container(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=ContainerStatusEnum.CREATED,
     )
+    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id", ondelete="SET NULL"), nullable=True)
+    ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"
