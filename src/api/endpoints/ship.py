@@ -2,7 +2,6 @@ from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.domain.enums.container import ContainerStatusEnum
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
@@ -94,7 +93,11 @@ def update_ship(id: int, req: ShipUpdate, repo: ShipRepository = Depends(get_shi
 
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_ship(id: int, repo: ShipRepository = Depends(get_ship_repo)):
+def delete_ship(
+     id: int,
+     repo: ShipRepository = Depends(get_ship_repo),
+     container_repo: ContainerRepository = Depends(get_container_repo),
+     ):
     ship = repo.get(id)
 
     if ship.status in RESTRICTED_STATUSES:
@@ -103,7 +106,9 @@ def delete_ship(id: int, repo: ShipRepository = Depends(get_ship_repo)):
             f"Cannot delete ship with status {ship.status.value}",
             code="SHIP_RESTRICTED_STATUS"
         )
-
+    # Free associated containers by setting ship_id to None
+    for container in ship.containers:
+        container_repo.update(container.id, {"ship_id": None})
     repo.soft_delete(id)
     return
 
