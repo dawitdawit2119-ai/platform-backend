@@ -46,18 +46,18 @@ def apply_migrations():
 # def admin_user(apply_migrations):
 #     register_admin()
 
-@pytest.fixture(scope="function")
+@pytest.fixture(scope="session", autouse=True)
 def admin_user(apply_migrations):
     # Create a fresh session for this fixture
+    print("\n[Pytest] Register admin user...")
     db = SessionLocal()
     try:
         # Pass the session explicitly
         user = register_admin(db)
-        print("DEBUG: "+user.username)
         return user
     except Exception as e:
         db.rollback()
-        print(f"Error creating admin: {e}")
+        print(f"[Pytest] Error creating admin: {e}")
         raise
     finally:
         db.close()

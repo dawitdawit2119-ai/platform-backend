@@ -1,3 +1,4 @@
+from fastapi import Depends
 from sqlalchemy.orm import Session
 from src.core.db.session import get_db
 from src.models.models import User, BackOffice
