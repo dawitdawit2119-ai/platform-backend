@@ -6,7 +6,7 @@ from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 
-from src.core.security.dependencies import shipper_only
+from src.core.security.dependencies import get_current_user, shipper_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.ship import (
     ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest
@@ -58,13 +58,31 @@ def list_ships(
 
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-def create_ship(payload: ShipCreate, repo: ShipRepository = Depends(get_ship_repo)):
-    ship = repo.create(payload.model_dump())
+def create_ship(
+    payload: ShipCreate, 
+    repo: ShipRepository = Depends(get_ship_repo), 
+    current_user_payload: dict = Depends(get_current_user),
+):
+    # Override shipper_id from current user organization
+    ship_data = payload.model_dump()
+    ship_data["shipper_id"] = current_user_payload.get("organization_id")
+
+    ship = repo.create(ship_data)
+
     return GenericCUDResponse(
         status=True,
         success_message="Ship created successfully",
         result=ShipResponse.model_validate(ship)
     )
+
+# @router.post("/", status_code=status.HTTP_201_CREATED)
+# def create_ship(payload: ShipCreate, repo: ShipRepository = Depends(get_ship_repo)):
+#     ship = repo.create(payload.model_dump())
+#     return GenericCUDResponse(
+#         status=True,
+#         success_message="Ship created successfully",
+#         result=ShipResponse.model_validate(ship)
+#     )
 
 
 @router.get("/{id}", response_model=ShipResponse)
