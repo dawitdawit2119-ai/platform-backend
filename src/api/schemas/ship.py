@@ -23,7 +23,7 @@ class ShipmentDetails(BaseModel):
 
 # Create schema
 class ShipCreate(BaseModel):
-    shipper_id: int
+    shipper_id: Optional[int] = None  # not required from client
     origin: LocationEnum
     destination: LocationEnum
     pickup_date: datetime
