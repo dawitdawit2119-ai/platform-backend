@@ -1,6 +1,6 @@
 from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, validator
+from typing import Any, Optional
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator, validator
 from enum import Enum
 
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
@@ -21,16 +21,20 @@ class UserRegisterBase(BaseModel):
     # Only required for TRANSPORTER and SHIPPER
     organization_id: Optional[int] = None
 
-    @validator("organization_id")
-    def validate_organization_id(cls, v, values):
-        user_type = values.get("user_type")
+    @field_validator("organization_id")
+    @classmethod
+    def validate_organization_id(cls, v: Any, info: ValidationInfo) -> Any:
+        # Access other fields via info.data
+        user_type = info.data.get("user_type")
+        
         if user_type in (UserTypeEnum.TRANSPORTER, UserTypeEnum.SHIPPER):
             if v is None:
                 raise ValueError("organization_id is required for TRANSPORTER and SHIPPER users")
+        
         if user_type == UserTypeEnum.BACKOFFICE and v is not None:
-            # Optional: allow backoffice to have org, or forbid it
-            # Here we allow it (e.g., super admin in a specific org)
+            # Logic for backoffice
             pass
+            
         return v
 
 class UserRegisterResponse(BaseModel):

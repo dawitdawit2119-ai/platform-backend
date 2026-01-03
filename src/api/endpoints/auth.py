@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 import random
 import string
 from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
@@ -259,8 +259,9 @@ def request_password_reset(
         raise HTTPException(status_code=404, detail="No user with this email")
 
     otp_code = generate_otp_code()
-    expires_at = datetime.utcnow() + timedelta(minutes=settings.otp_validity_minutes)
-
+    expires_at = datetime.now(UTC) + timedelta(
+        minutes=settings.otp_validity_minutes
+    )
     new_otp = Otp(
         user_id=user.id,
         code=otp_code,
