@@ -2,20 +2,26 @@ from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.repositories.dependencies import get_tenant_aware_repository
+from src.repositories.dependencies import get_tenant_aware_repository,get_repository
+from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 
-from src.core.security.dependencies import get_current_user, shipper_only
+from src.core.security.dependencies import get_current_user, shipper_only,backoffice_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.ship import (
-    ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest
+    ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
 from src.api.schemas.generic import GenericCUDResponse
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
+# For BackOffice routes
+backoffice_router = APIRouter(dependencies=[Depends(backoffice_only)])
+get_quote_repo = get_repository(PriceQuoteRepository)
+get_shared_ship_repo = get_repository(ShipRepository)
+
 
 
 # restricted statuses where update/delete is not allowed
@@ -74,15 +80,6 @@ def create_ship(
         success_message="Ship created successfully",
         result=ShipResponse.model_validate(ship)
     )
-
-# @router.post("/", status_code=status.HTTP_201_CREATED)
-# def create_ship(payload: ShipCreate, repo: ShipRepository = Depends(get_ship_repo)):
-#     ship = repo.create(payload.model_dump())
-#     return GenericCUDResponse(
-#         status=True,
-#         success_message="Ship created successfully",
-#         result=ShipResponse.model_validate(ship)
-#     )
 
 
 @router.get("/{id}", response_model=ShipResponse)
@@ -179,3 +176,51 @@ def remove_container_from_ship(
     container_repo.update(container_id, {"ship_id": None})
 
     return  # 204 No Content
+
+
+@backoffice_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
+def suggested_transporters(
+    shipment_id: int,
+    sort: str = Query("containers_covered", regex="^(containers_covered|name)$"),
+    order: str = Query("desc", regex="^(asc|desc)$"),
+    page: int = Query(1, ge=1),
+    per_page: int = Query(10, ge=1, le=100),
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+    quote_repo: PriceQuoteRepository = Depends(get_quote_repo),
+):
+    # Validate shipment exists
+    ship_repo.get(shipment_id)
+
+    # Get suggestions
+    suggestions, total = quote_repo.get_suggestions_for_shipment(
+        shipment_id=shipment_id,
+        page=page,
+        per_page=per_page,
+        sort=sort,
+        order=order
+    )
+
+    # Convert DB objects → schema objects
+    items = [
+        TransporterSuggestion(
+            id=t.id,
+            name=t.name,
+            phone=t.phone,
+            email=t.email,
+            containers_covered=t.containers_covered
+        )
+        for t in suggestions
+    ]
+
+    # Calculate pages
+    pages = (total + per_page - 1) // per_page if total else 1
+
+    return TransporterSuggestionResponse(
+        status=True,
+        message="Transporter suggestions fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
