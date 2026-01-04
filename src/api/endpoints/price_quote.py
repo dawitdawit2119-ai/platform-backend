@@ -1,11 +1,12 @@
 from fastapi import APIRouter, Depends, Query, status
 from typing import Optional
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.truck import TruckAxleTypeEnum, TruckTypeEnum
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
-from src.core.security.dependencies import transporter_only
+from src.core.security.dependencies import get_current_user, transporter_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.price_quote import (
     PriceQuoteCreate, PriceQuoteUpdate, PriceQuoteResponse, PriceQuotePaginatedResponse
@@ -69,9 +70,16 @@ def get_quote(
         )
     return PriceQuoteResponse.model_validate(quote)
 
+
 @router.post("/", status_code=status.HTTP_201_CREATED)
-def create_quote(payload: PriceQuoteCreate, repo: PriceQuoteRepository = Depends(get_quote_repo)):
-    # ---- BUSINESS RULES ----
+def create_quote(
+    payload: PriceQuoteCreate,
+    repo: PriceQuoteRepository = Depends(get_quote_repo),
+    current_user_payload: dict = Depends(get_current_user)
+):
+    org_id = current_user_payload.get("organization_id")
+
+    # ---- BUSINESS RULES  ----
     if payload.amount <= 0:
         raise CustomHTTPException(status.HTTP_400_BAD_REQUEST, "Quote value must be greater than 0", code="QUOTE_INVALID_PRICE")
     if payload.origin == payload.destination:
@@ -79,8 +87,22 @@ def create_quote(payload: PriceQuoteCreate, repo: PriceQuoteRepository = Depends
     if payload.gross_weight_max < payload.gross_weight_min:
         raise CustomHTTPException(status.HTTP_400_BAD_REQUEST, "gross_weight_max must be >= gross_weight_min", code="QUOTE_INVALID_WEIGHT")
 
+    # ---- ROBUSTNESS RULE (DEDUPLICATION using user org_id) ----
+    if repo.similar_quote_exists(payload, org_id):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "A similar quote already exists and is either ACTIVE or still DRAFT",
+            code="QUOTE_DUPLICATE_EXISTS"
+        )
+
+    # ---- CREATE IF NO SIMILAR FOUND ----
     quote = repo.create(payload.model_dump())
-    return GenericCUDResponse(status=True, success_message="Quote created successfully", result=PriceQuoteResponse.model_validate(quote))
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Quote created successfully",
+        result=PriceQuoteResponse.model_validate(quote)
+    )
 
 @router.patch("/{id}")
 def update_quote(
@@ -102,6 +124,21 @@ def update_quote(
     # Extract only the fields sent by the client
     update_data = req.model_dump(exclude_unset=True)
 
+    # ----- ADD ROBUSTNESS / DEDUPLICATION CHECK -----
+    merged_payload = deepcopy(req)
+    # Fill missing fields with current quote values
+    for field in ["origin", "destination", "container_size", "truck_type", "axle_type", "gross_weight_min", "gross_weight_max", "amount"]:
+        if getattr(merged_payload, field, None) is None:
+            setattr(merged_payload, field, getattr(quote, field))
+
+    # Call similar_quote_exists excluding current quote id
+    if repo.similar_quote_exists(merged_payload, quote.organization_id, exclude_id=quote.id):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "A similar quote already exists and is either ACTIVE or still DRAFT",
+            code="QUOTE_DUPLICATE_EXISTS"
+        )
+    # ----------------------------------------------
 
     # Amount validation
     amount = update_data.get("amount", quote.amount)
@@ -147,6 +184,8 @@ def update_quote(
         success_message="Quote updated successfully",
         result=PriceQuoteResponse.model_validate(updated_quote)
     )
+
+
 
 @router.delete("/{id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_quote(id: int, repo: PriceQuoteRepository = Depends(get_quote_repo)):

@@ -4,3 +4,6 @@ from enum import Enum
 class OrganizationTypeEnum(Enum):
     SHIPPER = "shipper"
     TRANSPORTER = "transporter"
+    BACKOFFICE = "backoffice"
+
+
