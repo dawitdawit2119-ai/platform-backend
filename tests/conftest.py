@@ -1,14 +1,14 @@
+from typing import Dict
 import pytest
 from src.core.db.session import Base, engine, SessionLocal
-from src.models.models import User
-from src.repositories.backoffice_repository import BackOfficeUserRepository
-from src.repositories.user_repository import UserRepository
-from src.services.on_start import register_admin
-
-
+from src.domain.enums.organization import OrganizationTypeEnum
+from src.domain.enums.user import UserTypeEnum
+from src.models.models import Organization, User
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
+
+from tests.register_users_fixture import UserOrgDataFactory
 
 @pytest.fixture(scope="session", autouse=True)
 def apply_migrations():
@@ -42,22 +42,40 @@ def apply_migrations():
         conn.commit()
 
 
-# @pytest.fixture(scope="function")
-# def admin_user(apply_migrations):
-#     register_admin()
-
 @pytest.fixture(scope="session", autouse=True)
-def admin_user(apply_migrations):
-    # Create a fresh session for this fixture
-    print("\n[Pytest] Register admin user...")
-    db = SessionLocal()
-    try:
-        # Pass the session explicitly
-        user = register_admin(db)
-        return user
-    except Exception as e:
-        db.rollback()
-        print(f"[Pytest] Error creating admin: {e}")
-        raise
-    finally:
-        db.close()
+def user_and_organization_setup(apply_migrations) -> Dict[str, User | Organization]:
+    """
+    Seed the database with test users and organizations for the test session.
+    Returns a dictionary of created objects for easy access in tests.
+    """
+
+    created_objects: Dict[str, User | Organization] = {}
+
+    # -------------------- Organizations -------------------- #
+    org_types_with_indices = [
+        (OrganizationTypeEnum.SHIPPER, 0, "shipper1"),
+        (OrganizationTypeEnum.SHIPPER, 1, "shipper2"),
+        (OrganizationTypeEnum.TRANSPORTER, 0, "transporter1"),
+        (OrganizationTypeEnum.TRANSPORTER, 1, "transporter2"),
+    ]
+
+    for org_type, index, key in org_types_with_indices:
+        org = UserOrgDataFactory.get_org_by_type(org_type=org_type, index=index)
+        registered_org = UserOrgDataFactory.register_organization(data=org)
+        created_objects[key] = registered_org
+
+    # -------------------- Users -------------------- #
+    user_types_with_keys = [
+        (UserTypeEnum.ADMIN, 0, "admin_user", None),
+        (UserTypeEnum.SHIPPER, 0, "shipper_user1", "shipper1"),
+        (UserTypeEnum.SHIPPER, 1, "shipper_user2", "shipper2"),
+    ]
+
+    for user_type, index, key, org_key in user_types_with_keys:
+        user = UserOrgDataFactory.get_user_by_type(user_type=user_type, index=index)
+        if org_key:
+            user.organization_id = created_objects[org_key].id
+        registered_user = UserOrgDataFactory.register_user(data=user)
+        created_objects[key] = registered_user
+
+    return created_objects
