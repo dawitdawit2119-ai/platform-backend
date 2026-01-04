@@ -1,10 +1,10 @@
 from typing import Optional
 from sqlalchemy import and_, select, func, or_
+from sqlalchemy.orm import selectinload
 from src.models.models import PriceQuote, Container, Organization
 from datetime import datetime, timezone
 from src.repositories.base_repository import BaseRepository
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
-
 class PriceQuoteRepository(BaseRepository[PriceQuote]):
     model = PriceQuote
 
@@ -71,12 +71,11 @@ class PriceQuoteRepository(BaseRepository[PriceQuote]):
         offset = (page - 1) * per_page
 
         # Step 1: Fetch containers for this shipment
-        containers_stmt = select(Container).where(Container.ship_id == shipment_id)
+        containers_stmt = select(Container).where(Container.ship_id == shipment_id).options(selectinload(Container.ship))
         containers = self.db.scalars(containers_stmt).all()
         if not containers:
             return [], 0  # No containers, return empty
 
-        container_sizes = [c.container_size for c in containers]
 
         # Step 2: Pre-filtered container CTE
         containers_cte = select(
@@ -103,7 +102,6 @@ class PriceQuoteRepository(BaseRepository[PriceQuote]):
                 PriceQuote.destination == containers[0].ship.destination,
                 PriceQuote.status == PriceQuoteStatusEnum.ACTIVE,
                 PriceQuote.valid_to >= now,
-                PriceQuote.container_size.in_(container_sizes),
                 or_(
                     containers_cte.c.recommended_truck_type.is_(None),
                     containers_cte.c.recommended_truck_type == PriceQuote.truck_type

@@ -213,8 +213,7 @@ def suggested_transporters(
     ]
 
     # Calculate pages
-    pages = (total + per_page - 1) // per_page if total else 1
-
+    pages = (total + per_page - 1) // per_page
     return TransporterSuggestionResponse(
         status=True,
         message="Transporter suggestions fetched successfully",
