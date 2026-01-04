@@ -35,13 +35,13 @@ class GPSDeviceUpdate(BaseModel):
 
 
 class GPSDeviceResponse(GPSDeviceBase):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     organization_id: int
     created_at: datetime
     updated_at: datetime
 
-    class Config:
-        from_attributes = True
 
 
 class GPSDevicePaginatedResponse(PaginatedResponse):

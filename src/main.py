@@ -8,6 +8,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from src.core.db.migrations import run_migrations
+from src.core.db.session import SessionLocal
 from src.core.exception.database_exceptions import DatabaseException
 from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
@@ -24,7 +25,7 @@ from src.core.settings.env import Environment
 from src.core.settings.settings import settings
 from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
-
+from src.services.on_start import register_admin
 
 SWAGGER_DIR = Path(__file__).resolve().parent / "static" / "swagger"
 use_local_swagger = SWAGGER_DIR.exists()
@@ -45,6 +46,11 @@ async def lifespan(app: FastAPI):
     Note: For asynchronous engines, you need specific async handling in env.py.
     """
     run_migrations()
+    db = SessionLocal()
+    try:
+        register_admin(db)
+    finally:
+        db.close()
     yield
     # Code after yield runs during application shutdown (optional)
 

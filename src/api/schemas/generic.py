@@ -5,7 +5,7 @@ T = TypeVar('T')
 
 
 # For paginated result
-class GenericResponse(Generic[T], BaseModel):
+class GenericResponse(BaseModel, Generic[T]):
     model_config = ConfigDict(from_attributes=True)
     
     items: List[T]
@@ -14,7 +14,7 @@ class GenericResponse(Generic[T], BaseModel):
     per_page: int
     pages: int
 
-class GenericCUDResponse(Generic[T], BaseModel):
+class GenericCUDResponse(BaseModel, Generic[T]):
     model_config = ConfigDict(from_attributes=True)
 
     status: bool = Field(default=True)

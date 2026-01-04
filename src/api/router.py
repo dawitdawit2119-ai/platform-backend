@@ -19,6 +19,7 @@ api_router.include_router(document.router, prefix="/document", tags=["Document"]
 api_router.include_router(gps_devices.router, prefix="/gps-devices", tags=["GPS Devices"])
 api_router.include_router(container.router, prefix="/container", tags=["Container"])
 api_router.include_router(ship.router, prefix="/ship", tags=["Ship"])
+api_router.include_router(ship.cs_router, prefix="/cs", tags=["CustomerSupport"])
 
 # Protected routes
 protected_router = APIRouter(dependencies=[Depends(get_current_user)])

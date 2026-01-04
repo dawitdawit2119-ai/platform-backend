@@ -1,42 +1,53 @@
+# src/core/db/session.py
+
 from __future__ import annotations
-
-from typing import Generator
-
+from typing import Generator, Optional
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, Session, DeclarativeBase
 
-from src.core.settings.settings import settings
+# Global engine and session factory (will be initialized lazily)
+_engine = None
+_SessionLocal = None
+_Base = None
 
+def get_engine():
+    """Get or create SQLAlchemy engine."""
+    global _engine
+    if _engine is None:
+        from src.core.settings.settings import settings
+        _engine = create_engine(
+            f"postgresql+psycopg2://{settings.db_username}:"
+            f"{settings.db_password}@{settings.db_host}:"
+            f"{settings.db_port}/{settings.db_name}",
+            pool_pre_ping=True,
+        )
+    return _engine
 
+def get_session_factory():
+    """Get or create session factory."""
+    global _SessionLocal
+    if _SessionLocal is None:
+        _SessionLocal = sessionmaker(
+            bind=get_engine(),
+            autocommit=False,
+            autoflush=False,
+            class_=Session,
+        )
+    return _SessionLocal
 
-# Database URL
+def reset_db_connections():
+    """Reset database connections (useful for testing)."""
+    global _engine, _SessionLocal
+    if _engine:
+        _engine.dispose()
+    _engine = None
+    _SessionLocal = None
 
-SQLALCHEMY_DATABASE_URL = (
-    f"postgresql+psycopg2://{settings.db_username}:"
-    f"{settings.db_password}@{settings.db_host}:"
-    f"{settings.db_port}/{settings.db_name}"
-)
-
-engine = create_engine(
-    SQLALCHEMY_DATABASE_URL,
-    pool_pre_ping=True,
-)
-
-
-
-# Session factory
-
-SessionLocal = sessionmaker(
-    bind=engine,
-    autocommit=False,
-    autoflush=False,
-    class_=Session,
-)
-
-
+# Initialize on import
+engine = get_engine()
+SessionLocal = get_session_factory()
 
 # Base for ALL models
-
 class Base(DeclarativeBase):
     pass
 
@@ -50,7 +61,6 @@ def get_db() -> Generator[Session, None, None]:
         raise
     finally:
         db.close()
-
 
 
 # Asynchronous Engine and Session

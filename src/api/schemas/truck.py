@@ -45,10 +45,6 @@ class TruckRead(TruckBase):
     id: int
     # add relationships if needed, e.g., gps_device: Optional[GPSDeviceRead]
 
-    class Config:
-        from_attributes = True  # for ORM mode
-
-
 
 class TruckPaginatedResponse(PaginatedResponse):
     items: List[TruckRead]
