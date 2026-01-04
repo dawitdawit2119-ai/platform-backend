@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Dict
 
@@ -18,7 +18,7 @@ env = Environment(
 
 def render_template(template_name: str, context: Dict) -> str:
     base_context = {
-        "year": datetime.utcnow().year,
+        "year": datetime.now(UTC).year,
         "company_name": settings.company_name,
     }
 
