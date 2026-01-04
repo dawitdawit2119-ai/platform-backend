@@ -9,7 +9,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from sqlalchemy import Enum as SAEnum
 
-from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum
+from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum, ShipDocumentTypeEnum
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.organization import OrganizationTypeEnum
 from src.domain.enums.truck import TruckStatusEnum, TruckTypeEnum,TruckAxleTypeEnum
@@ -155,7 +155,30 @@ class ShipItem(Base, AuditMixin, TenantMixin):
 
 class ShipDocument(Base, AuditMixin):
     __tablename__ = "ship_document"
-    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    ship_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("ship.id"),
+        nullable=False
+    )
+    document_type: Mapped[ShipDocumentTypeEnum] = mapped_column(
+        SAEnum(ShipDocumentTypeEnum, native_enum=False, length=50),
+        nullable=False
+    )
+    status: Mapped[DocumentStatusEnum] = mapped_column(
+        SAEnum(DocumentStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=DocumentStatusEnum.PENDING
+    )
+    file_path: Mapped[str] = mapped_column(String(500), nullable=False)
+    file_ext: Mapped[str] = mapped_column(String(10), nullable=False)
+    expired_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True
+    )
+    rejection_reason: Mapped[Optional[str]] = mapped_column(
+        String(500),
+        nullable=True
+    )
     ship = relationship("Ship", back_populates="ship_documents")
 
 
