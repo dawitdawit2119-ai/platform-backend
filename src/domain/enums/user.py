@@ -2,7 +2,6 @@ from enum import Enum
 
 
 class UserTypeEnum(Enum):
-    BACKOFFICE = "backoffice"
     TRANSPORTER = "transporter"
     SHIPPER = "shipper"
     ADMIN = "admin"

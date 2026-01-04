@@ -7,7 +7,7 @@ from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 
-from src.core.security.dependencies import get_current_user, shipper_only,backoffice_only
+from src.core.security.dependencies import get_current_user, shipper_only,cs_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.ship import (
     ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
@@ -17,8 +17,8 @@ from src.api.schemas.generic import GenericCUDResponse
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
-# For BackOffice routes
-backoffice_router = APIRouter(dependencies=[Depends(backoffice_only)])
+# For cs routes
+cs_router = APIRouter(dependencies=[Depends(cs_only)])
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 
@@ -178,7 +178,7 @@ def remove_container_from_ship(
     return  # 204 No Content
 
 
-@backoffice_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
+@cs_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
 def suggested_transporters(
     shipment_id: int,
     sort: str = Query("containers_covered", regex="^(containers_covered|name)$"),
