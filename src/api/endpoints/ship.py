@@ -17,7 +17,7 @@ from src.api.schemas.generic import GenericCUDResponse
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
-# For BackOffice routes
+# For cs routes
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
