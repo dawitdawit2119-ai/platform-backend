@@ -1,28 +1,26 @@
 import hashlib
-from passlib.context import CryptContext
+from pwdlib import PasswordHash
+from pwdlib.hashers.argon2 import Argon2Hasher
 
-pwd_context = CryptContext(
-    schemes=["argon2"],
-    deprecated="auto",
-)
-
+password_hash = PasswordHash((Argon2Hasher(),))
 def hash_password(raw_password: str) -> str:
-    return pwd_context.hash(raw_password)
+    return password_hash.hash(raw_password)
+
 
 def verify_password(raw_password: str, hashed_password: str) -> bool:
     """
     Verify password against hash.
     Supports both old SHA256 hashes (for migration) and new argon2 hashes.
     """
-    # Check if it's an old SHA256 hash (64 hex characters, no $ prefix)
+    # 1. Check for legacy SHA256 format (64 hex characters)
     if len(hashed_password) == 64 and all(c in '0123456789abcdef' for c in hashed_password.lower()):
-        # Old SHA256 format - verify using SHA256
+        # Use hashlib (built-in) for the legacy check
         computed_hash = hashlib.sha256(raw_password.encode()).hexdigest()
         return computed_hash == hashed_password.lower()
     
-    # New argon2 format - verify using passlib
+    # 2. Modern Argon2 verification using pwdlib
     try:
-        return pwd_context.verify(raw_password, hashed_password)
+        return password_hash.verify(raw_password, hashed_password)
     except Exception:
-        # If passlib can't identify the hash, return False
+        # If the hash is malformed or not recognized by Argon2Hasher
         return False
