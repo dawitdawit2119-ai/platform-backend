@@ -34,9 +34,6 @@ def create_ship_document(
                 detail="Ship not found"
             )
         
-        # Set the ship_id from URL parameter
-        document_data.ship_id = ship_id
-        
         # Check if document of this type already exists for the ship
         if document_repo.exists_for_ship(ship_id, document_data.document_type.value):
             raise HTTPException(
@@ -44,10 +41,17 @@ def create_ship_document(
                 detail=f"Document of type '{document_data.document_type.value}' already exists for this ship"
             )
         
+        # Create document data dict with ship_id from path parameter
+        document_dict = document_data.model_dump()
+        document_dict["ship_id"] = ship_id
+        
         # Create the document
-        document = document_repo.create(document_data.model_dump())
+        document = document_repo.create(document_dict)
         return document
         
+    except HTTPException:
+        # Re-raise HTTPException so the specific error message is returned
+        raise
     except DatabaseException as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

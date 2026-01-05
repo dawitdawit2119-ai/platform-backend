@@ -6,7 +6,6 @@ from src.api.schemas.generic import PaginatedResponse
 
 
 class ShipDocumentCreate(BaseModel):
-    ship_id: int = Field(..., description="ID of the ship")
     document_type: ShipDocumentTypeEnum = Field(..., description="Type of document")
     file_path: str = Field(..., max_length=500, description="Path to the file")
     file_ext: str = Field(..., max_length=10, description="File extension")
