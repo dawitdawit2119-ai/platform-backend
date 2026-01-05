@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, status, Query
+from fastapi import APIRouter, Depends, HTTPException, status as http_status, Query
 from typing import List, Optional
 from sqlalchemy.orm import Session
 from src.api.schemas.ship_document import (
@@ -15,7 +15,7 @@ from src.core.exception.database_exceptions import DatabaseException
 router = APIRouter()
 
 
-@router.post("/", response_model=ShipDocumentResponse, status_code=status.HTTP_201_CREATED)
+@router.post("/", response_model=ShipDocumentResponse, status_code=http_status.HTTP_201_CREATED)
 def create_ship_document(
     ship_id: int,
     document_data: ShipDocumentCreate,
@@ -30,14 +30,14 @@ def create_ship_document(
         ship = ship_repo.get(ship_id)
         if not ship:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Ship not found"
             )
         
         # Check if document of this type already exists for the ship
         if document_repo.exists_for_ship(ship_id, document_data.document_type.value):
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=http_status.HTTP_400_BAD_REQUEST,
                 detail=f"Document of type '{document_data.document_type.value}' already exists for this ship"
             )
         
@@ -54,12 +54,12 @@ def create_ship_document(
         raise
     except DatabaseException as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=http_status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to create ship document"
         )
 
@@ -82,7 +82,7 @@ def list_ship_documents(
         ship = ship_repo.get(ship_id)
         if not ship:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Ship not found"
             )
         
@@ -111,12 +111,12 @@ def list_ship_documents(
         
     except DatabaseException as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=http_status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to list ship documents"
         )
 
@@ -136,7 +136,7 @@ def get_ship_document(
         ship = ship_repo.get(ship_id)
         if not ship:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Ship not found"
             )
         
@@ -144,14 +144,14 @@ def get_ship_document(
         document = document_repo.get(document_id)
         if not document:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Document not found"
             )
         
         # Verify document belongs to the specified ship
         if document.ship_id != ship_id:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Document not found for this ship"
             )
         
@@ -159,17 +159,17 @@ def get_ship_document(
         
     except DatabaseException as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=http_status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to get ship document"
         )
 
 
-@router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{document_id}", status_code=http_status.HTTP_204_NO_CONTENT)
 def soft_delete_ship_document(
     ship_id: int,
     document_id: int,
@@ -184,7 +184,7 @@ def soft_delete_ship_document(
         ship = ship_repo.get(ship_id)
         if not ship:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Ship not found"
             )
         
@@ -192,14 +192,14 @@ def soft_delete_ship_document(
         document = document_repo.get(document_id)
         if not document:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Document not found"
             )
         
         # Verify document belongs to the specified ship
         if document.ship_id != ship_id:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
+                status_code=http_status.HTTP_404_NOT_FOUND,
                 detail="Document not found for this ship"
             )
         
@@ -207,17 +207,17 @@ def soft_delete_ship_document(
         success = document_repo.soft_delete(document_id)
         if not success:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=http_status.HTTP_400_BAD_REQUEST,
                 detail="Failed to delete document"
             )
         
     except DatabaseException as e:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=http_status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
     except Exception as e:
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status_code=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to delete ship document"
         )
