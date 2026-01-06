@@ -8,6 +8,8 @@ class LoginRequest(BaseModel):
     email: EmailStr
     password: str
     role: str
+    captcha_id: str
+    captcha_solution: str
 
 class LoginResponse(BaseModel):
     access_token: str
