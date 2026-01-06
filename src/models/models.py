@@ -12,6 +12,7 @@ from sqlalchemy import Enum as SAEnum
 from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.organization import OrganizationTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.truck import TruckStatusEnum, TruckTypeEnum,TruckAxleTypeEnum
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.domain.enums.container import ContainerSizeEnum,ContainerTypeEnum,ContainerWeightUnitEnum,ContainerStatusEnum
@@ -131,7 +132,7 @@ class Ship(Base, AuditMixin, TenantMixin):
     ship_items = relationship("ShipItem", back_populates="ship")
     ship_documents = relationship("ShipDocument", back_populates="ship")
     containers = relationship("Container", back_populates="ship")
-
+    ship_item_documents = relationship("ShipItemDocument",back_populates="ship")
 
 
 
@@ -162,7 +163,23 @@ class ShipDocument(Base, AuditMixin):
 class ShipItemDocument(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item_document"
     ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
+    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    document_type: Mapped[ShipItemDocumentTypeEnum] = mapped_column(
+        SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50),
+        nullable=False
+    )
+    status: Mapped[DocumentStatusEnum] = mapped_column(
+        SAEnum(DocumentStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=DocumentStatusEnum.PENDING
+    )
+    file_path: Mapped[str] = mapped_column(nullable=False)
+    file_ext: Mapped[str] = mapped_column(nullable=False)
+    expired_at: Mapped[Optional[datetime]]=mapped_column(DateTime(timezone=True),nullable=True)
+    rejection_reason:Mapped[Optional[str]]=mapped_column(String(500),nullable=True)
+
     ship_item = relationship("ShipItem", back_populates="ship_item_documents")
+    ship = relationship("Ship", back_populates="ship_item_documents")
 
 
 class LocationLog(Base, AuditMixin, TenantMixin):
