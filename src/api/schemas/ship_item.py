@@ -1,7 +1,7 @@
 from pydantic import BaseModel
 from datetime import datetime
 from typing import Optional
-from src.domain.enums.shipi_item import ShipItemDocumentTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.document import DocumentStatusEnum
 
 
@@ -29,7 +29,7 @@ class ShipItemDocumentResponse(BaseModel):
     document_type: ShipItemDocumentTypeEnum
     file_path: str
     file_ext: str
-    status: Optional[DocumentStatusEnum] = None
+    status: DocumentStatusEnum
     expired_at: Optional[datetime] = None
     rejection_reason: Optional[str] = None
 

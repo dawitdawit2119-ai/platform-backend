@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, HTTPException, status
-from src.api.schemas.ship_item_document import ShipItemDocumentCreate, ShipItemDocumentResponse, ShipItemDocumentUpdate
+from src.api.schemas.ship_item import ShipItemDocumentCreate, ShipItemDocumentResponse, ShipItemDocumentUpdate
 from src.models.models import ShipItem, ShipItemDocument
 from src.repositories.ship_item_document_repository import ShipItemDocumentRepository
 from src.repositories.ship_item_repository import ShipItemRepository

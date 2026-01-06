@@ -9,7 +9,7 @@ from src.models.models import ShipItem
 from tests.register_users_fixture import UserOrgDataFactory
 from tests.test_endpoint_caller import EndpointCaller
 
-from src.domain.enums.shipi_item import ShipItemDocumentTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.user import UserTypeEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -31,7 +31,6 @@ def authenticated_shipper(caller):
     res = caller.post("/api/v1/auth/login", body=creds, use_auth=False, expected_status=200)
     auth = res["json"]
     caller.set_auth_tokens(auth["access_token"], auth["refresh_token"])
-    print("\n[AUTH LOGIN RESPONSE]", auth)
     return auth
 
 
@@ -45,7 +44,6 @@ def transporter_org(caller, authenticated_shipper):
         "phone": "+251911111111"
     }
     res = caller.post("/api/v1/organization/", body=payload, expected_status=201)
-    print("\n[ORG CREATE RESPONSE]", res["json"])
     return res["json"]["result"]
 
 
@@ -85,7 +83,6 @@ def test_ship(caller, authenticated_shipper, transporter_org):
     }
 
     res = caller.post("/api/v1/ship/", body=payload, expected_status=201)
-    print("\n[SHIP CREATE RESPONSE]", res["json"])
     return res["json"]["result"]
 
 
@@ -102,8 +99,6 @@ def test_ship_item(test_ship, transporter_org, authenticated_shipper):
         db.add(item)
         db.commit()
         db.refresh(item)
-        print("\n[DB SHIP ITEM CREATED]", (item.id, item.ship_id, item.organization_id))
-        print("[DB ALL SHIP ITEMS]", [(i.id, i.ship_id) for i in db.execute(select(ShipItem)).scalars()])
         return item
     finally:
         db.close()
@@ -120,7 +115,6 @@ def test_create_ship_item_document_success(caller, test_ship_item):
     }
 
     res = caller.post(f"/api/v1/ship-item/{ship_item_id}/documents/", body=payload, expected_status=201)
-    print("\n[DOC CREATE RESPONSE]", res["json"])
     assert res["status_code"] == 201
 
 
@@ -145,11 +139,9 @@ def test_list_ship_item_documents(caller, test_ship_item):
             },
             expected_status=201
         )
-        print("[DOC CREATED FOR LIST TEST]", res["json"])
 
     # Call the list endpoint
     res = caller.get(f"/api/v1/ship-item/{ship_item_id}/documents/", expected_status=200)
-    print("\n[LIST DOCS RESPONSE]", res["json"])
 
     assert res["status_code"] == 200
     # Ensure all created documents are returned
@@ -172,14 +164,12 @@ def test_get_ship_item_document(caller, test_ship_item):
         expected_status=201
     )
     doc_id = doc_res["json"]["id"]
-    print("[DOC CREATED FOR GET TEST]", doc_res["json"])
 
     # Fetch the document
     res = caller.get(
         f"/api/v1/ship-item/{ship_item_id}/documents/{doc_id}",
         expected_status=200
     )
-    print("\n[GET DOC RESPONSE]", res["json"])
 
     assert res["status_code"] == 200
     assert res["json"]["id"] == doc_id
@@ -202,7 +192,6 @@ def test_update_ship_item_document(caller, test_ship_item):
         expected_status=201
     )
     doc_id = doc_res["json"]["id"]
-    print("[DOC CREATED FOR UPDATE TEST]", doc_res["json"])
 
     # Update the document's file_path
     updated_res = caller.patch(
@@ -212,7 +201,6 @@ def test_update_ship_item_document(caller, test_ship_item):
         },
         expected_status=200
     )
-    print("[DOC UPDATED RESPONSE]", updated_res["json"])
 
     # Assertions
     assert updated_res["status_code"] == 200
@@ -235,20 +223,17 @@ def test_delete_ship_item_document(caller, test_ship_item):
         expected_status=201
     )
     doc_id = doc_res["json"]["id"]
-    print("[DOC CREATED FOR DELETE TEST]", doc_res["json"])
 
     # Soft delete the document
     delete_res = caller.delete(
         f"/api/v1/ship-item/{ship_item_id}/documents/{doc_id}",
         expected_status=204
     )
-    print(f"[DOC DELETED] document_id={doc_id}, response_status={delete_res['status_code']}")
 
     # Try to fetch the deleted document → should return 404
     get_res = caller.get(
         f"/api/v1/ship-item/{ship_item_id}/documents/{doc_id}",
         expected_status=404
     )
-    print(f"[GET DELETED DOC] document_id={doc_id}, response_status={get_res['status_code']}")
 
 

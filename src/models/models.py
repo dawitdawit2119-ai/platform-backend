@@ -12,7 +12,7 @@ from sqlalchemy import Enum as SAEnum
 from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.organization import OrganizationTypeEnum
-from src.domain.enums.shipi_item import ShipItemDocumentTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.truck import TruckStatusEnum, TruckTypeEnum,TruckAxleTypeEnum
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.domain.enums.container import ContainerSizeEnum,ContainerTypeEnum,ContainerWeightUnitEnum,ContainerStatusEnum
