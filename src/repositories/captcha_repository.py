@@ -10,7 +10,7 @@ class CaptchaRepository(BaseRepository[Captcha]):
         stmt = self.db.query(Captcha).filter(Captcha.captcha_id == captcha_id)
 
         # Apply deleted filter
-        stmt = self._apply_deleted_filter(stmt, False)
+        stmt = self._apply_deleted_filter(stmt, [False])
         captcha = stmt.first()
 
         self.delete_expired_captchas()

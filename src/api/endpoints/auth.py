@@ -40,42 +40,12 @@ get_otp_repo = get_repository(OtpRepository)
 })
 def get_captcha_image():
 
-    # captcha_text, captcha_id = get_captcha()
-    # captcha_id = str(uuid.uuid4())
-    # image = ImageCaptcha(width=280, height=90)
-    # data = image.generate(captcha_text)
-    # captcha_store[captcha_id] = captcha_text
-
-    # image_bytes = data.read()
-    # b64_image = base64.b64encode(image_bytes).decode()
-    # return {"captcha_id": captcha_id, "image_base64": b64_image}
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
     captcha_id, captcha_text = get_captcha()
     image = ImageCaptcha(width=280, height=90)
     data = image.generate(captcha_text)
-
-    return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha_id})
-
-captcha_store = {}
-
-def generate_captcha_text(length=5):
-    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=length))
-
-@router.get("/captcha-a")
-def get_captcha1():
-    """
-    Generate a new CAPTCHA image and return it with a unique captcha_id
-    """
-    captcha_text = generate_captcha_text()
-    captcha_id = str(uuid.uuid4())
-
-    image = ImageCaptcha(width=280, height=90)
-    data = image.generate(captcha_text)
-
-    # Store CAPTCHA solution
-    captcha_store[captcha_id] = captcha_text
 
     return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha_id})
 
