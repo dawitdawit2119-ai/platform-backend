@@ -8,6 +8,7 @@ from sqlalchemy import Select, String, Integer, Boolean, Date, DateTime, Enum
 
 from src.api.schemas.generic import GenericResponse
 from src.core.exception.database_exceptions import DatabaseException, map_sqlalchemy_exception
+from src.core.db.session import get_db, SessionLocal
 
 ModelType = TypeVar("ModelType")
 
@@ -24,8 +25,9 @@ class BaseRepository(ABC, Generic[ModelType]):
 
     model: type[ModelType]  # Will be set by the generic subclass
 
-    def __init__(self, db: Session, organization_id: Optional[int], tenant_enabled: Optional[bool]=True):
-        self.db = db
+    def __init__(self, db: Optional[Session] = None, organization_id: Optional[int] = None, tenant_enabled: Optional[bool]=True):
+        # self.db = db
+        self.db = db or SessionLocal()
         self.organization_id = organization_id
         self.tenant_enabled = tenant_enabled
 

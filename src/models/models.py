@@ -1,4 +1,5 @@
 from datetime import datetime, date
+import uuid
 from typing import Optional
 from sqlalchemy import Numeric, String
 from src.core.db.session import Base
@@ -371,3 +372,30 @@ class Otp(Base, AuditMixin):
     code: Mapped[str] = mapped_column(String(250), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
+
+
+class Captcha(Base, AuditMixin):
+    __tablename__ = "captcha"
+
+    captcha_id: Mapped[str] = mapped_column(
+        String(100),
+        default=lambda: str(uuid.uuid4()),
+        unique=True,
+        nullable=False,
+    )
+
+    solution: Mapped[str] = mapped_column(
+        String(250),
+        nullable=False,
+    )
+
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+    def to_dict(self, include_solution: bool = False):
+        data = {
+            "captcha_id": self.captcha_id,
+            "expires_at": self.expires_at,
+        }
+        if include_solution:
+            data["solution"] = self.solution
+        return data

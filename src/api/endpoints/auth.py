@@ -1,13 +1,17 @@
+import base64
 from datetime import UTC, datetime, timedelta, timezone
 import random
 import string
-from fastapi import APIRouter, Depends, HTTPException, Response, status, Body, Cookie
+import uuid
+from fastapi import APIRouter, Depends, Form, HTTPException, Response, status, Body, Cookie
 from typing import Optional
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 from sqlalchemy import select
 from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.core.db.session import get_db
+from src.core.security.captcha import get_captcha, verify_captcha
 from src.core.security.password import hash_password, verify_password
 from src.core.security.jwt import (
     create_access_token,
@@ -21,11 +25,71 @@ from src.repositories.otp_repository import OtpRepository
 from src.repositories.user_repository import UserRepository
 from src.core.security.dependencies import get_current_user
 from src.core.settings.settings import settings
+from captcha.image import ImageCaptcha
 
 router = APIRouter()
 
 get_user_repo = get_repository(UserRepository)
 get_otp_repo = get_repository(OtpRepository)
+
+@router.get("/captcha", responses={
+    200: {
+        "content": {"image/png": {}},
+        "description": "Returns a captcha image directly.",
+    }
+})
+def get_captcha_image():
+
+    # captcha_text, captcha_id = get_captcha()
+    # captcha_id = str(uuid.uuid4())
+    # image = ImageCaptcha(width=280, height=90)
+    # data = image.generate(captcha_text)
+    # captcha_store[captcha_id] = captcha_text
+
+    # image_bytes = data.read()
+    # b64_image = base64.b64encode(image_bytes).decode()
+    # return {"captcha_id": captcha_id, "image_base64": b64_image}
+    """
+    Generate a new CAPTCHA image and return it with a unique captcha_id
+    """
+    captcha_id, captcha_text = get_captcha()
+    image = ImageCaptcha(width=280, height=90)
+    data = image.generate(captcha_text)
+
+    return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha_id})
+
+captcha_store = {}
+
+def generate_captcha_text(length=5):
+    return ''.join(random.choices(string.ascii_uppercase + string.digits, k=length))
+
+@router.get("/captcha-a")
+def get_captcha1():
+    """
+    Generate a new CAPTCHA image and return it with a unique captcha_id
+    """
+    captcha_text = generate_captcha_text()
+    captcha_id = str(uuid.uuid4())
+
+    image = ImageCaptcha(width=280, height=90)
+    data = image.generate(captcha_text)
+
+    # Store CAPTCHA solution
+    captcha_store[captcha_id] = captcha_text
+
+    return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha_id})
+
+
+@router.post("/verify-captcha")
+def verify_captcha_solution(captcha_id: str = Form(...), captcha_solution: str = Form(...)):
+    """
+    Verify the CAPTCHA solution
+    """
+    is_valid: bool = verify_captcha(captcha_id=captcha_id, solution=captcha_solution)
+    if is_valid:
+        return {"success": True, "message": "CAPTCHA verified"}
+    
+    raise HTTPException(status_code=400, detail="Incorrect CAPTCHA")
 
 # TODO REFACTOR TO USE BASE REPO
 @router.post(
@@ -38,6 +102,9 @@ def login(
     response: Response,
     db: Session = Depends(get_db),
 ):
+    
+    verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution)
+
     result = db.execute(
         select(User).where(User.email == payload.email)
     )
