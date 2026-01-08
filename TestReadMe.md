@@ -136,6 +136,8 @@ pytest -v -rP
 # Run with coverage
 pytest --cov=src tests/
 
+pytest -v -rA -s tests/
+
 # Run specific test
 pytest tests/test_authentication.py::TestAuthentication::test_login_success
 ```

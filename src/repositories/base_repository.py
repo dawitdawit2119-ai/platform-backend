@@ -195,6 +195,25 @@ class BaseRepository(ABC, Generic[ModelType]):
 
         return self._execute(action)
     
+    def hard_delete(self, id: int) -> bool:
+        def action():
+            # Fetch instance (respect tenant + not deleted)
+            stmt = select(self.model).where(
+                self.model.id == id
+            )
+            stmt = self._apply_tenant_scope(stmt)
+            obj = self.db.scalars(stmt).one_or_none()
+
+            if not obj:
+                return False  # Object not found
+
+            # Delete the object
+            self.db.delete(obj)
+            self.db.commit()
+            return True
+
+        return self._execute(action)
+    
     
     def _apply_filters(self, stmt: Select, filters: Dict[str, Any]) -> Select:
         """
