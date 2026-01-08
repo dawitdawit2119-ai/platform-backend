@@ -208,7 +208,7 @@ class AuditManager:
         changes: Optional[Dict] = None,
     ):
         """Create audit log entry"""
-        current_user = session.info.get("current_user")
+        current_user_id = session.info.get("current_user_id")
         
         # Get the record ID - handle both before and after flush
         record_id = None
@@ -219,7 +219,7 @@ class AuditManager:
             record_id = getattr(instance, 'id', None)
         
         audit = AuditLog(
-            user_id=current_user.id if current_user else None,
+            user_id=current_user_id if current_user_id else None,
             table_name=instance.__tablename__,
             record_id=record_id,
             action=action,
