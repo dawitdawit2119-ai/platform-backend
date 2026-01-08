@@ -1,7 +1,7 @@
 from datetime import datetime, date
 import uuid
 from typing import Optional
-from sqlalchemy import Numeric, String
+from sqlalchemy import JSON, Numeric, String
 from src.core.db.session import Base
 from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -399,3 +399,14 @@ class Captcha(Base, AuditMixin):
         if include_solution:
             data["solution"] = self.solution
         return data
+    
+
+class AuditLog(Base, AuditMixin):
+    __tablename__ = "audit_log"
+    user_id = Column(Integer, nullable=True)
+    table_name = Column(String(100), index=True)
+    record_id = Column(Integer, index=True)
+    action = Column(String(20))
+    old_data = Column(JSON, nullable=True)
+    new_data = Column(JSON, nullable=True)
+    changes = Column(JSON, nullable=True)
