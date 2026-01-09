@@ -13,6 +13,7 @@ from src.api.schemas.ship import (
     ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
 from src.api.schemas.generic import GenericCUDResponse
+from src.api.endpoints import ship_document
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
@@ -223,3 +224,6 @@ def suggested_transporters(
         pages=pages,
         per_page=per_page
     )
+
+# Include ship document endpoints
+router.include_router(ship_document.router, prefix="/{ship_id}/documents")

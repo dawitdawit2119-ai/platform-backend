@@ -1,7 +1,7 @@
 """WP-70-verify-captcha-in-login-and-forgot-password-endpoints
 
 Revision ID: 8a5b155f1ca0
-Revises: 7b7aef7320c1
+Revises: 7b87aaf7972e
 Create Date: 2026-01-06 10:24:24.964183
 
 """

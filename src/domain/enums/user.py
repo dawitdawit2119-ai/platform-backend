@@ -6,6 +6,7 @@ class UserTypeEnum(Enum):
     SHIPPER = "shipper"
     ADMIN = "admin"
     CUSTOMER_SUPPORT = "cs"
+    BACKOFFICE = "backoffice"
 
 
 class UserStatusEnum(Enum):
