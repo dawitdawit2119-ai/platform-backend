@@ -31,6 +31,7 @@ class BaseRepository(ABC, Generic[ModelType]):
         self.organization_id = organization_id
         self.tenant_enabled = tenant_enabled
         self.db.info["current_user_id"] = current_user_id
+        self.db.info["organization_id"] = organization_id
 
         # Optional: validate that model is set (helps catch errors early)
         if not getattr(self, "model", None):

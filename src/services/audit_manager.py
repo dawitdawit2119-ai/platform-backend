@@ -19,8 +19,9 @@ from decimal import Decimal
 from uuid import UUID
 from enum import Enum
 import base64
+from src.core.db.session import Base
 from src.models.models import AuditLog
-
+from sqlalchemy.orm.collections import InstrumentedList
 class AuditManager:
     """Centralized audit logging manager"""
     
@@ -35,6 +36,14 @@ class AuditManager:
         )
     
     @staticmethod
+    def is_sqlalchemy_model(value):
+        try:
+            # This checks if the object is actually known to the ORM
+            return inspect(value).mapper is not None
+        except Exception:
+            return False
+    
+    @staticmethod
     def get_changes(instance, session: Session) -> Tuple[Dict, Dict, Dict]:
         """Extract changes between original and current state"""
         changes = {}
@@ -46,15 +55,22 @@ class AuditManager:
         
         for attr in state.attrs:
             history = attr.history
+            
+            if(type(attr.value) in [InstrumentedList] or
+               issubclass(type(attr.value), Base) or
+               AuditManager.is_sqlalchemy_model(attr.value)):
+               
+                continue
+
             if history.has_changes():
-                old_val = history.deleted[0] if history.deleted else None
-                new_val = history.added[0] if history.added else None
+                old_val = AuditManager.json_serializable(history.deleted[0]) if history.deleted else None
+                new_val = AuditManager.json_serializable(history.added[0]) if history.added else None
                 changes[attr.key] = (old_val, new_val)
                 old_state[attr.key] = old_val
                 new_state[attr.key] = new_val
             else:
                 # For unchanged fields, get current value
-                current_val = getattr(instance, attr.key, None)
+                current_val = AuditManager.json_serializable(getattr(instance, attr.key, None))
                 old_state[attr.key] = current_val
                 new_state[attr.key] = current_val
         
@@ -209,7 +225,7 @@ class AuditManager:
     ):
         """Create audit log entry"""
         current_user_id = session.info.get("current_user_id")
-        
+        organization_id = session.info.get("organization_id")
         # Get the record ID - handle both before and after flush
         record_id = None
         if action == "CREATE" and not hasattr(instance, 'id'):
@@ -226,6 +242,7 @@ class AuditManager:
             old_data=old_data,
             new_data=new_data,
             changes=changes,
+            organization_id=organization_id
         )
         session.add(audit)
         return audit

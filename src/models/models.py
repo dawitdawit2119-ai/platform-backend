@@ -444,10 +444,12 @@ class Captcha(Base, AuditMixin):
 
 class AuditLog(Base, AuditMixin):
     __tablename__ = "audit_log"
-    user_id = Column(Integer, nullable=True)
-    table_name = Column(String(100), index=True)
-    record_id = Column(Integer, index=True)
-    action = Column(String(20))
-    old_data = Column(JSON, nullable=True)
-    new_data = Column(JSON, nullable=True)
-    changes = Column(JSON, nullable=True)
+
+    user_id: Mapped[int] = mapped_column(Integer, nullable=True)
+    table_name: Mapped[str] = mapped_column(String(100), index=True)
+    record_id: Mapped[int] = mapped_column(Integer, index=True)
+    action: Mapped[str] = mapped_column(String(20))
+    old_data: Mapped[dict] = mapped_column(JSON, nullable=True)
+    new_data: Mapped[dict] = mapped_column(JSON, nullable=True)
+    changes: Mapped[dict] = mapped_column(JSON, nullable=True)
+    organization_id: Mapped[int] = mapped_column(Integer, nullable=True)

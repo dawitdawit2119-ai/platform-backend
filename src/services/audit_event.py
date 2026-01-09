@@ -20,7 +20,7 @@ def register_audit_listeners():
 
         for obj in session.dirty:
             if session.is_modified(obj) and not isinstance(obj, AuditLog):
-                changes, old, new = AuditManager.get_safe_row_data(obj)
+                changes, old, new = AuditManager.get_changes(instance=obj, session=session)
                 if changes:
                     AuditManager.create_audit_entry(
                         session, obj, "UPDATE",
