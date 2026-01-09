@@ -31,7 +31,7 @@ class UserRegisterBase(BaseModel):
             if v is None:
                 raise ValueError("organization_id is required for TRANSPORTER and SHIPPER users")
         
-        if user_type == UserTypeEnum.BACKOFFICE and v is not None:
+        if user_type in [UserTypeEnum.ADMIN, UserTypeEnum.CUSTOMER_SUPPORT] and v is not None:
             # Logic for backoffice
             pass
             

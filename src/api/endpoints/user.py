@@ -8,7 +8,7 @@ from src.core.security.password import hash_password
 from src.api.schemas.user import UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.models.models import BackOffice, ShipperUser, TransporterUser, User
-from src.repositories.dependencies import get_repository
+from src.repositories.dependencies import get_repository, get_user_aware_repository
 from src.repositories.organization_repository import OrganizationRepository
 from src.repositories.user_repository import UserRepository
 from src.repositories.backoffice_repository import BackOfficeUserRepository
@@ -18,12 +18,12 @@ from src.repositories.transporter_repository import TransporterUserRepository
 router = APIRouter()
 
 
-get_user_repo = get_repository(repo_cls=UserRepository)
-get_organization_repo = get_repository(repo_cls=OrganizationRepository)
+get_user_repo = get_user_aware_repository(repo_cls=UserRepository)
+get_organization_repo = get_user_aware_repository(repo_cls=OrganizationRepository)
 
-get_backoffice_user_repo = get_repository(repo_cls=BackOfficeUserRepository)
-get_shipper_user_repo = get_repository(repo_cls=ShipperUserRepository)
-get_transporter_user_repo = get_repository(repo_cls=TransporterUserRepository)
+get_backoffice_user_repo = get_user_aware_repository(repo_cls=BackOfficeUserRepository)
+get_shipper_user_repo = get_user_aware_repository(repo_cls=ShipperUserRepository)
+get_transporter_user_repo = get_user_aware_repository(repo_cls=TransporterUserRepository)
 
 @router.post("/register", response_model=UserRegisterResponse, status_code=status.HTTP_201_CREATED)
 def register_user(

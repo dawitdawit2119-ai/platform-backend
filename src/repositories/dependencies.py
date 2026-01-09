@@ -21,6 +21,18 @@ def get_repository(
     return _get_repo
 
 
+def get_user_aware_repository(
+    repo_cls: Type[BaseRepository[ModelType]]
+):
+    def _get_repo(
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(get_current_user),
+    ) -> BaseRepository[ModelType]:
+        current_user_id: int = int(current_user.get("sub"))
+        return repo_cls(db=db, organization_id=None, tenant_enabled=False, current_user_id = current_user_id)    
+    return _get_repo
+
+
 def get_tenant_aware_repository(
     repo_cls: Type[BaseRepository[ModelType]],
 ):
