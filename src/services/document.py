@@ -35,8 +35,8 @@ class DocumentService:
             id = doc.id,
             document_type = doc.document_type,
             file_path = doc.file_path,
-            truck_id = doc.truck_id,
-            driver_id = doc.driver_id,
+            truck_id=doc.truck_id if hasattr(doc, "truck_id") else None,
+            driver_id=doc.driver_id if hasattr(doc, "driver_id") else None,
             created_at = doc.created_at,
             updated_at = doc.updated_at,
             presigned_url = presigned_url

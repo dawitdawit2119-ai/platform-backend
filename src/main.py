@@ -27,18 +27,6 @@ from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 
-SWAGGER_DIR = Path(__file__).resolve().parent / "static" / "swagger"
-use_local_swagger = SWAGGER_DIR.exists()
-
-# If local swagger assets are present, serve them to avoid proxy/CSP issues.
-swagger_kwargs = {}
-if use_local_swagger:
-    swagger_kwargs = {
-        "swagger_ui_bundle_js_url": "/static/swagger/swagger-ui-bundle.js",
-        "swagger_ui_standalone_preset_js_url": "/static/swagger/swagger-ui-standalone-preset.js",
-        "swagger_ui_css_url": "/static/swagger/swagger-ui.css",
-    }
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
@@ -57,18 +45,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Platform Backend API",
-    description="B2B Freight App - Organization-level Onboarding API",
+    description="Platform Backend API",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
-    **swagger_kwargs,
     lifespan=lifespan
 )
 
 
-if use_local_swagger:
-    app.mount("/static/swagger", StaticFiles(directory=SWAGGER_DIR), name="swagger")
+# if use_local_swagger:
+#     app.mount("/static/swagger", StaticFiles(directory=SWAGGER_DIR), name="swagger")
 if settings.env in (Environment.DEV, Environment.LOCAL):
     app.add_middleware(
         CORSMiddleware,
