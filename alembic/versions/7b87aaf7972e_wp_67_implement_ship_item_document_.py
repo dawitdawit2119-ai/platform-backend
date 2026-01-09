@@ -1,7 +1,7 @@
 """WP-67-implement-ship-item-document-metadata-ap-is
 
 Revision ID: 7b87aaf7972e
-Revises: 8a5b155f1ca0
+Revises: d123456789ab
 Create Date: 2026-01-08 11:57:47.679602
 
 """

@@ -1,7 +1,7 @@
-"""Add ShipDocument fields
+"""WP-62-add-ship-document-fields
 
 Revision ID: d123456789ab
-Revises: 7b7aef7320c1
+Revises: 7b87aaf7972e
 Create Date: 2025-01-04 19:30:00.000000
 
 """
@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "d123456789ab"
-down_revision: Union[str, Sequence[str], None] = "7b7aef7320c1"
+down_revision: Union[str, Sequence[str], None] = "7b87aaf7972e"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
