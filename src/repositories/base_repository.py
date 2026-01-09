@@ -25,11 +25,13 @@ class BaseRepository(ABC, Generic[ModelType]):
 
     model: type[ModelType]  # Will be set by the generic subclass
 
-    def __init__(self, db: Optional[Session] = None, organization_id: Optional[int] = None, tenant_enabled: Optional[bool]=True):
+    def __init__(self, db: Optional[Session] = None, organization_id: Optional[int] = None, tenant_enabled: Optional[bool]=True, current_user_id: Optional[int] = None):
         # self.db = db
         self.db = db or SessionLocal()
         self.organization_id = organization_id
         self.tenant_enabled = tenant_enabled
+        self.db.info["current_user_id"] = current_user_id
+        self.db.info["organization_id"] = organization_id
 
         # Optional: validate that model is set (helps catch errors early)
         if not getattr(self, "model", None):
@@ -190,6 +192,25 @@ class BaseRepository(ABC, Generic[ModelType]):
 
             obj.deleted = True
 
+            self.db.commit()
+            return True
+
+        return self._execute(action)
+    
+    def hard_delete(self, id: int) -> bool:
+        def action():
+            # Fetch instance (respect tenant + not deleted)
+            stmt = select(self.model).where(
+                self.model.id == id
+            )
+            stmt = self._apply_tenant_scope(stmt)
+            obj = self.db.scalars(stmt).one_or_none()
+
+            if not obj:
+                return False  # Object not found
+
+            # Delete the object
+            self.db.delete(obj)
             self.db.commit()
             return True
 

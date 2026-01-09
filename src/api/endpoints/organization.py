@@ -12,7 +12,7 @@ from src.core.security.dependencies import get_current_user_tenant
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
 from src.domain.enums.organization import OrganizationTypeEnum
 from src.models.models import Document, Organization
-from src.repositories.dependencies import get_repository, get_tenant_aware_repository
+from src.repositories.dependencies import get_repository, get_tenant_aware_repository, get_user_aware_repository
 from src.repositories.document_repository import DocumentRepository
 from src.repositories.organization_repository import OrganizationRepository
 from src.services.document import DocumentService
@@ -20,7 +20,7 @@ from src.services.document import DocumentService
 
 router = APIRouter()
 
-get_organization_repo = get_repository(OrganizationRepository)
+get_organization_repo = get_user_aware_repository(OrganizationRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
 
 

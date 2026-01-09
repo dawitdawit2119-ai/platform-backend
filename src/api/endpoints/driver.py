@@ -13,7 +13,9 @@ from src.core.api_utils import build_filters
 from typing import Optional
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
+
 router = APIRouter( dependencies=[Depends(transporter_only)])
+
 get_driver_repo = get_tenant_aware_repository(DriverRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
 

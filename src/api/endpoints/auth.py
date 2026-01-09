@@ -8,10 +8,11 @@ from typing import Optional
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
-from sqlalchemy import select
+from sqlalchemy import Tuple, select
 from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
+from src.api.schemas.captcha import CaptchaData
 from src.core.db.session import get_db
-from src.core.security.captcha import get_captcha, verify_captcha
+from src.core.security.captcha import generate_captcha_text, get_captcha, verify_captcha
 from src.core.security.password import hash_password, verify_password
 from src.core.security.jwt import (
     create_access_token,
@@ -38,16 +39,16 @@ get_otp_repo = get_repository(OtpRepository)
         "description": "Returns a captcha image directly.",
     }
 })
-def get_captcha_image():
+def get_captcha_image(captcha: CaptchaData = Depends(generate_captcha_text)):
 
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
-    captcha_id, captcha_text = get_captcha()
+    captcha: CaptchaData = get_captcha(captcha_data=captcha)
     image = ImageCaptcha(width=280, height=90)
-    data = image.generate(captcha_text)
+    data = image.generate(captcha.captcha_text)
 
-    return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha_id})
+    return StreamingResponse(data, media_type="image/png", headers={"X-Captcha-Id": captcha.captcha_id})
 
 
 @router.post("/verify-captcha")

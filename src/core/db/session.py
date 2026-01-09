@@ -54,6 +54,8 @@ class Base(DeclarativeBase):
 # FastAPI dependency: one DB session per request
 def get_db() -> Generator[Session, None, None]:
     db = SessionLocal()
+    # db.info["current_user"] = {"id": 1}
+
     try:
         yield db
     except Exception:
@@ -62,6 +64,9 @@ def get_db() -> Generator[Session, None, None]:
     finally:
         db.close()
 
+# REGISTER LISTENERS: This attaches them to the Session class globally
+from src.services.audit_event import register_audit_listeners
+register_audit_listeners()
 
 # Asynchronous Engine and Session
 # async_engine = create_async_engine(SQLALCHEMY_DATABASE_URL, echo=True)

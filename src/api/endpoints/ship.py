@@ -182,8 +182,8 @@ def remove_container_from_ship(
 @cs_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
 def suggested_transporters(
     shipment_id: int,
-    sort: str = Query("containers_covered", regex="^(containers_covered|name)$"),
-    order: str = Query("desc", regex="^(asc|desc)$"),
+    sort: str = Query("containers_covered", pattern="^(containers_covered|name)$"),
+    order: str = Query("desc", pattern="^(asc|desc)$"),
     page: int = Query(1, ge=1),
     per_page: int = Query(10, ge=1, le=100),
     ship_repo: ShipRepository = Depends(get_shared_ship_repo),

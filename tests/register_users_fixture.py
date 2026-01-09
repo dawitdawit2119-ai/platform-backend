@@ -56,7 +56,9 @@ class UserOrgDataFactory:
                 # "username": selected["username"],
                 "email": selected["email"],
                 "password": selected["password"],
-                "role": selected["user_type"].value
+                "role": selected["user_type"].value,
+                "captcha_id": "test-id-123",
+                "captcha_solution": "ABCDEF"
             }
             
         return None
@@ -101,22 +103,17 @@ class UserOrgDataFactory:
 
     @classmethod
     def register_organization(cls, data: Organization):
-        db = SessionLocal()
-
-        db.add(data)
-
-        db.commit()
-        db.refresh(data)
-
-        return data
+        with SessionLocal() as db:
+                db.add(data)
+                db.commit()
+                db.refresh(data)
+                return data
 
     @classmethod
     def register_user(cls, data: User) -> User:
-    
-        db = SessionLocal()
-        data.password = hash_password(data.password)
-        db.add(data)
-        db.commit()
-        db.refresh(data)
-
-        return data
+        with SessionLocal() as db:
+                data.password = hash_password(data.password)
+                db.add(data)
+                db.commit()
+                db.refresh(data)
+                return data

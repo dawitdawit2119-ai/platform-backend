@@ -21,6 +21,18 @@ def get_repository(
     return _get_repo
 
 
+def get_user_aware_repository(
+    repo_cls: Type[BaseRepository[ModelType]]
+):
+    def _get_repo(
+        db: Session = Depends(get_db),
+        current_user: dict = Depends(get_current_user),
+    ) -> BaseRepository[ModelType]:
+        current_user_id: int = int(current_user.get("sub"))
+        return repo_cls(db=db, organization_id=None, tenant_enabled=False, current_user_id = current_user_id)    
+    return _get_repo
+
+
 def get_tenant_aware_repository(
     repo_cls: Type[BaseRepository[ModelType]],
 ):
@@ -33,10 +45,11 @@ def get_tenant_aware_repository(
         current_user: dict = Depends(get_current_user),
     ) -> BaseRepository[ModelType]:
         org_id = current_user.get("organization_id")
+        current_user_id: int = int(current_user.get("sub"))
         if org_id is None:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Organization ID not found in token.",
             )
-        return repo_cls(db=db, organization_id=org_id)
+        return repo_cls(db=db, organization_id=org_id, current_user_id=current_user_id)
     return _get_repo

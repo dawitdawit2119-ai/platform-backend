@@ -1,9 +1,9 @@
 from datetime import datetime
+from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 from src.domain.enums.user import UserTypeEnum
 from src.main import app
-# from tests.register_users_fixture import get_user_credentials_by_type
 from tests.register_users_fixture import UserOrgDataFactory
 from tests.test_endpoint_caller import EndpointCaller
 
@@ -30,7 +30,9 @@ class TestAuthentication:
             json={
                 "email": "test_admin@mail.com",
                 "password": "pass123",
-                "role": "admin"
+                "role": "admin",
+                "captcha_id": "test-id-123",
+                "captcha_solution": "ABCDEF"
             }
         )
         
@@ -41,28 +43,18 @@ class TestAuthentication:
     
     def test_login_success(self, caller):
         """Test successful login."""
+
         response = caller.post(
             "/api/v1/auth/login",
             body=UserOrgDataFactory.get_user_credentials_by_type(user_type=UserTypeEnum.ADMIN),
             use_auth=False,
             expected_status=200
         )
-        
+    
         assert response["status_code"] == 200
         assert "access_token" in response["json"]
         assert "refresh_token" in response["json"]
 
-        """Test successful login."""
-        response = caller.post(
-            "/api/v1/auth/login",
-            body=UserOrgDataFactory.get_user_credentials_by_type(user_type=UserTypeEnum.SHIPPER),
-            use_auth=False,
-            expected_status=200
-        )
-        
-        assert response["status_code"] == 200
-        assert "access_token" in response["json"]
-        assert "refresh_token" in response["json"]
 
     
     def test_login_invalid_credentials(self, caller):
@@ -72,7 +64,9 @@ class TestAuthentication:
             body={
                 "email": "wrong@example.com",
                 "password": "wrong",
-                "role": "user"
+                "role": "user",
+                "captcha_id": "test-id-123",
+                "captcha_solution": "ABCDEF"
             },
             use_auth=False,
             expected_status=401

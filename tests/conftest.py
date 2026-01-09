@@ -34,12 +34,30 @@ def apply_migrations():
     # print("\n[Pytest] Rolling back migrations...")
     # command.downgrade(alembic_cfg, "base")
 
+
+    try:
+        # Close all connections in the pool first
+        engine.dispose()  # This is key — closes all connections forcefully
+        
+        # Now drop everything
+        Base.metadata.drop_all(bind=engine)
+        
+        # Drop alembic_version table if it still exists
+        with engine.connect() as conn:
+            conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+            conn.commit()
+            
+        print("[Pytest] Database cleanup completed successfully.")
+    except Exception as e:
+        print(f"[Pytest] Error during database cleanup: {e}")
+        raise  # Re-raise so you know if it fails
+
     # 2. Teardown: Drop everything directly (Faster & ignores naming issues)
-    print("\n[Pytest] Cleaning up database...")
-    Base.metadata.drop_all(bind=engine)
-    with engine.connect() as conn:
-        conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
-        conn.commit()
+    # print("\n[Pytest] Cleaning up database...")
+    # Base.metadata.drop_all(bind=engine)
+    # with engine.connect() as conn:
+    #     conn.execute(text("DROP TABLE IF EXISTS alembic_version"))
+    #     conn.commit()
 
 
 @pytest.fixture(scope="session", autouse=True)

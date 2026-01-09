@@ -1,6 +1,23 @@
 from fastapi import APIRouter, Depends
 
-from src.api.endpoints import container, health, auth, admin, document, shipper, transporter, truck, organization, user,driver,gps_devices,price_quote,ship,ship_item
+from src.api.endpoints import (
+    container,
+    health,
+    auth,
+    admin,
+    document,
+    shipper,
+    transporter,
+    truck,
+    organization,
+    user,
+    driver,
+    gps_devices,
+    price_quote,
+    ship,
+    ship_item,
+    audit_log,
+)
 
 # auth dependency
 from src.core.security.dependencies import get_current_user
@@ -31,3 +48,4 @@ protected_router.include_router(transporter.router, tags=["Transporter"])
 # Add more if you have other protected modules
 
 api_router.include_router(protected_router)
+api_router.include_router(audit_log.router, prefix="/audit-log", tags=["AuditLog"])
