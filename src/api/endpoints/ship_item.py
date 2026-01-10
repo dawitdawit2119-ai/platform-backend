@@ -143,7 +143,7 @@ def get_ship_item(
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     ):
     ship_item = repo.get(id)
-    return ShipItemResponse.model_validate(ship_item).model_dump()
+    return ShipItemResponse.model_validate(ship_item)
 
 
 
