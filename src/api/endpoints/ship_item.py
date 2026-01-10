@@ -12,10 +12,11 @@ from src.repositories.ship_item_document_repository import ShipItemDocumentRepos
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
-from src.core.security.dependencies import shipper_only
+from src.core.security.dependencies import shipper_only,cs_only
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
-router = APIRouter(dependencies=[Depends(shipper_only)])
+router = APIRouter()
+
 
 get_ship_item_repo = get_tenant_aware_repository(ShipItemRepository)
 get_ship_item_doc_repo = get_tenant_aware_repository(ShipItemDocumentRepository)
@@ -53,7 +54,7 @@ def validate_document_belongs_to_ship_item(
     return document
 
 
-@router.get("/", response_model=ShipItemPaginatedResponse)
+@router.get("/",dependencies=[Depends(cs_only)], response_model=ShipItemPaginatedResponse)
 def list_ship_items(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
@@ -81,7 +82,7 @@ def list_ship_items(
     )
 
 
-@router.post("/", status_code=status.HTTP_201_CREATED, response_model=GenericCUDResponse)
+@router.post("/",dependencies=[Depends(cs_only)], status_code=status.HTTP_201_CREATED, response_model=GenericCUDResponse)
 def create_ship_item(
     payload: ShipItemCreate,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
@@ -136,7 +137,7 @@ def create_ship_item(
 
 
 
-@router.get("/{id}",response_model=ShipItemResponse)
+@router.get("/{id}",dependencies=[Depends(cs_only)],response_model=ShipItemResponse)
 def get_ship_item(
     id: int,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
@@ -146,7 +147,7 @@ def get_ship_item(
 
 
 
-@router.patch("/{ship_item_id}", response_model=GenericCUDResponse)
+@router.patch("/{ship_item_id}",dependencies=[Depends(cs_only)], response_model=GenericCUDResponse)
 def update_ship_item(
     ship_item_id: int,
     payload: ShipItemUpdate,
@@ -224,7 +225,7 @@ def update_ship_item(
 
 
 
-@router.delete("/{ship_item_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete("/{ship_item_id}",dependencies=[Depends(cs_only)], status_code=status.HTTP_204_NO_CONTENT)
 def delete_ship_item(
     ship_item_id: int,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
@@ -248,6 +249,7 @@ def delete_ship_item(
 
 @router.post(
     "/{ship_item_id}/documents/",
+    dependencies=[Depends(shipper_only)],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -274,6 +276,7 @@ async def upload_ship_item_document(
 
 @router.get(
     "/{ship_item_id}/documents/",
+    dependencies=[Depends(shipper_only)],
     summary="List all metadata for a ship item"
 )
 async def list_ship_item_documents(
@@ -288,6 +291,7 @@ async def list_ship_item_documents(
 
 @router.get(
     "/{ship_item_id}/documents/{document_id}",
+    dependencies=[Depends(shipper_only)],
     summary="Get metadata for a specific ship item document"
 )
 async def get_ship_item_document(
@@ -305,6 +309,7 @@ async def get_ship_item_document(
 
 @router.patch(
     "/{ship_item_id}/documents/{document_id}",
+    dependencies=[Depends(shipper_only)],
     summary="Update ship item document metadata"
 )
 async def update_ship_item_document(
@@ -333,6 +338,7 @@ async def update_ship_item_document(
 
 @router.delete(
     "/{ship_item_id}/documents/{document_id}",
+    dependencies=[Depends(shipper_only)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete ship item document metadata",
 )

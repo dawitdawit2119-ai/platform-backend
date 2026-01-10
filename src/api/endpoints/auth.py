@@ -74,7 +74,7 @@ def login(
     db: Session = Depends(get_db),
 ):
     
-    # verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution)
+    verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution)
 
     result = db.execute(
         select(User).where(User.email == payload.email)
