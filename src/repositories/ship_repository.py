@@ -1,8 +1,10 @@
 from typing import Optional
 from sqlalchemy import select
-from src.models.models import Ship
+from src.models.models import Ship, ShipItem
 from src.repositories.base_repository import BaseRepository
-
+from sqlalchemy.orm import selectinload, with_loader_criteria
+from math import ceil
+from sqlalchemy import select, func
 
 class ShipRepository(BaseRepository[Ship]):
     model = Ship
@@ -15,3 +17,54 @@ class ShipRepository(BaseRepository[Ship]):
             return ship.organization_id if ship else None
 
         return self._execute(action)
+
+
+    def get_ships_by_transporter(
+        self,
+        transporter_id: int,
+        page: int = 1,
+        per_page: int = 10,
+    ):
+        offset_value = (page - 1) * per_page
+
+        # Base query (ships that have at least one ship item for transporter)
+        base_stmt = (
+            select(Ship)
+            .join(Ship.ship_items)
+            .where(ShipItem.transporter_id == transporter_id)
+        )
+
+        base_stmt = self._apply_deleted_filter(base_stmt, [False])
+
+        # ---- total count (distinct ships) ----
+        count_stmt = (
+            select(func.count(func.distinct(Ship.id)))
+            .select_from(Ship)
+            .join(Ship.ship_items)
+            .where(ShipItem.transporter_id == transporter_id)
+        )
+
+        count_stmt = self._apply_deleted_filter(count_stmt, [False])
+
+        total = self.db.execute(count_stmt).scalar() or 0
+        pages = ceil(total / per_page) if per_page else 1
+
+        # ---- paginated query ----
+        stmt = (
+            base_stmt
+            .options(
+                selectinload(Ship.ship_items),
+                with_loader_criteria(
+                    ShipItem,
+                    ShipItem.transporter_id == transporter_id,
+                    include_aliases=True,
+                ),
+            )
+            .distinct()
+            .offset(offset_value)
+            .limit(per_page)
+        )
+
+        result = self.db.execute(stmt).scalars().all()
+
+        return result, total, page, per_page, pages

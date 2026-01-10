@@ -2,15 +2,15 @@ from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.repositories.dependencies import get_tenant_aware_repository,get_repository
+from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 
-from src.core.security.dependencies import get_current_user, shipper_only,cs_only
+from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.ship import (
-    ShipCreate, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
+    ShipCreate, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
@@ -23,6 +23,7 @@ cs_router = APIRouter(dependencies=[Depends(cs_only)])
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 
+transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
 
 
 # restricted statuses where update/delete is not allowed
@@ -177,6 +178,25 @@ def remove_container_from_ship(
     container_repo.update(container_id, {"ship_id": None})
 
     return  # 204 No Content
+
+@transporter_router.get("/", response_model=ShipTransporterPaginatedResponse)
+def list_assigned_ship_for_transporter(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
+):
+    items, total, page, per_page, pages = repo.get_ships_by_transporter(transporter_id=organization_id, page=page, per_page=per_page)
+    
+    return ShipTransporterPaginatedResponse(
+        status=True,
+        message="Ships fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
 
 
 @cs_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
