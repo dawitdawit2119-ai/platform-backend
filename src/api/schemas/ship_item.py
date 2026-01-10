@@ -1,6 +1,8 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import Optional
+from typing import List, Optional
+from src.api.schemas.container import ContainerResponse
+from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.document import DocumentStatusEnum
 
@@ -18,3 +20,43 @@ class ShipItemDocumentResponse(BaseModel):
     model_config = {
         "from_attributes": True
     }
+
+
+
+class ShipItemCreate(BaseModel):
+    ship_id: int
+    transporter_id: int
+    container_ids:List[int]
+    computed_price: float = Field(..., ge=0)
+
+
+
+class ShipItemUpdate(BaseModel):
+    transporter_id: Optional[int] = None
+    container_ids: Optional[List[int]] = None
+    computed_price: Optional[float] = Field(None, ge=0)
+
+
+class ShipItemResponse(BaseModel):
+    id: int
+    ship_id: int
+    truck_id: Optional[int] = None
+    driver_id: Optional[int] = None
+    transporter_id: int
+
+    containers: List[ContainerResponse] = []
+
+    computed_price: float
+    currency: str
+
+    deleted: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {
+        "from_attributes": True
+    }
+
+class ShipItemPaginatedResponse(PaginatedResponse):
+    items: List[ShipItemResponse]
+

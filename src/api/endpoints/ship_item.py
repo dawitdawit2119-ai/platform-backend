@@ -1,11 +1,17 @@
 from typing import Optional
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
-from src.api.schemas.ship_item import ShipItemDocumentResponse
-from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from src.api.schemas.generic import GenericCUDResponse
+from src.api.schemas.ship_item import ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate
+from src.core.exceptions import CustomHTTPException
+from src.domain.enums.container import ContainerSizeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.models.models import ShipItem, ShipItemDocument
+from src.repositories.container_repository import ContainerRepository
+from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.ship_item_document_repository import ShipItemDocumentRepository
 from src.repositories.ship_item_repository import ShipItemRepository
-from src.repositories.dependencies import get_tenant_aware_repository
+from src.repositories.ship_repository import ShipRepository
+from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
 from src.core.security.dependencies import shipper_only
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
@@ -13,8 +19,17 @@ router = APIRouter(dependencies=[Depends(shipper_only)])
 
 get_ship_item_repo = get_tenant_aware_repository(ShipItemRepository)
 get_ship_item_doc_repo = get_tenant_aware_repository(ShipItemDocumentRepository)
+get_user_aware_ship_item_repo = get_user_aware_repository(ShipItemRepository)
+get_container_repo = get_user_aware_repository(ContainerRepository)
+get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
+get_ship_repo = get_user_aware_repository(ShipRepository)
 
 
+# restricted statuses
+RESTRICTED_STATUSES = [
+  ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+]
 
 def validate_document_belongs_to_ship_item(
     document_id: int,
@@ -36,6 +51,198 @@ def validate_document_belongs_to_ship_item(
         )
 
     return document
+
+
+@router.get("/", response_model=ShipItemPaginatedResponse)
+def list_ship_items(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    ship_id: Optional[int] = None,
+    transporter_id: Optional[int] = None,
+    status: Optional[ShipItemStatusEnum] = None,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+):
+    filters = {
+        "ship_id": ship_id,
+        "transporter_id":transporter_id,
+        "status": status.value if status else None
+    }
+
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+
+    return ShipItemPaginatedResponse(
+        status=True,
+        message="Ship items fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
+
+
+@router.post("/", status_code=status.HTTP_201_CREATED, response_model=GenericCUDResponse)
+def create_ship_item(
+    payload: ShipItemCreate,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
+    ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo)
+):
+    data = payload.model_dump()
+    container_ids = data.pop("container_ids", [])
+    organization_id = ship_repo.get_organization_id_by_ship_id(payload.ship_id)
+    data["organization_id"] = organization_id  # attach before create
+
+    # --- Validation: 1 or 2 containers only ---
+    if not (1 <= len(container_ids) <= 2):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "You must provide 1 or 2 container IDs only",
+            code="INVALID_CONTAINER_COUNT"
+        )
+
+    # --- Fetch containers from DB ---
+    containers = []
+    for cid in container_ids:
+        container = container_repo.get(cid)
+        containers.append(container)
+
+    # --- Rule: if 2 containers, both must be 20ft ---
+    if len(containers) == 2:
+        for c in containers:
+            if c.container_size != ContainerSizeEnum.TWENTY_FEET:
+                raise CustomHTTPException(
+                    status.HTTP_400_BAD_REQUEST,
+                    "If sending 2 containers, both must be 20ft",
+                    code="INVALID_CONTAINER_SIZE"
+                )
+
+    # --- Create ShipItem ---
+    ship_item = repo.create(data)
+
+    # --- Associate containers via create() ---
+    for container in containers:
+        ship_item_container_repo.create({
+            "ship_item_id": ship_item.id,
+            "container_id": container.id
+        })
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Ship item created successfully",
+        result=ShipItemResponse.model_validate(ship_item)
+    )
+
+
+
+@router.get("/{id}",response_model=ShipItemResponse)
+def get_ship_item(
+    id: int,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ):
+    ship_item = repo.get(id)
+    return ShipItemResponse.model_validate(ship_item).model_dump()
+
+
+
+@router.patch("/{ship_item_id}", response_model=GenericCUDResponse)
+def update_ship_item(
+    ship_item_id: int,
+    payload: ShipItemUpdate,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
+):
+    data = payload.model_dump(exclude_unset=True)
+    container_ids = data.pop("container_ids", None)
+
+    # --- Get existing ship item ---
+    ship_item = repo.get(ship_item_id)
+    if ship_item.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot update ship_item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+        )
+    # --- Container rules only if container_ids provided ---
+    if container_ids is not None:
+
+        # --- Validation: 1 or 2 containers only ---
+        if not (1 <= len(container_ids) <= 2):
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "You must provide 1 or 2 container IDs only",
+                code="INVALID_CONTAINER_COUNT",
+            )
+
+        # --- Fetch containers ---
+        containers = []
+        for cid in container_ids:
+            container = container_repo.get(cid)
+            containers.append(container)
+
+        # --- Rule: if 2 containers, both must be 20ft ---
+        if len(containers) == 2:
+            for c in containers:
+                if c.container_size != ContainerSizeEnum.TWENTY_FEET:
+                    raise CustomHTTPException(
+                        status.HTTP_400_BAD_REQUEST,
+                        "If sending 2 containers, both must be 20ft",
+                        code="INVALID_CONTAINER_SIZE",
+                    )
+
+    # --- Update ship item fields ---
+    ship_item = repo.update(ship_item_id, data)
+
+    # --- Sync container associations ---
+    if container_ids is not None:
+        existing_ids = {
+            c.id for c in ship_item.containers if not c.deleted
+        }
+        incoming_ids = set(container_ids)
+
+        to_add = incoming_ids - existing_ids
+        to_remove = existing_ids - incoming_ids
+
+        for cid in to_remove:
+            assoc_id = ship_item_container_repo.get_id(ship_item_id, cid)
+            if assoc_id:
+                ship_item_container_repo.hard_delete(assoc_id)
+
+        for cid in to_add:
+            ship_item_container_repo.create({
+                "ship_item_id": ship_item_id,
+                "container_id": cid,
+            })
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Ship item updated successfully",
+        result=ShipItemResponse.model_validate(ship_item),
+    )
+
+
+
+@router.delete("/{ship_item_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ship_item(
+    ship_item_id: int,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
+):
+    ship_item = repo.get(ship_item_id)
+    if ship_item.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot delete ship_item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
+    for assoc in ship_item.containers:
+        assoc_id = ship_item_container_repo.get_id(ship_item_id, assoc.id)
+        ship_item_container_repo.hard_delete(assoc_id)
+
+    repo.soft_delete(ship_item_id)
+    return
 
 
 

@@ -19,7 +19,7 @@ from src.domain.enums.container import ContainerSizeEnum,ContainerTypeEnum,Conta
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import  LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum,ShipItemStatusEnum
 
 
 class AuditMixin:
@@ -144,16 +144,28 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
     truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"))
     driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"))
-    container_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("container.id"))
     transporter_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
     ship = relationship("Ship", back_populates="ship_items")
     truck = relationship("Truck")
     driver = relationship("Driver")
-    container = relationship("Container")
     transporter = relationship("Organization", foreign_keys=[transporter_id])
     ship_item_documents = relationship("ShipItemDocument", back_populates="ship_item")
     location_logs = relationship("LocationLog", back_populates="ship_item")
     payments = relationship("Payment", back_populates="ship_item")
+    containers = relationship("Container",secondary="ship_item_container")
+    computed_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
+    status: Mapped[ShipItemStatusEnum] = mapped_column(
+        SAEnum(ShipItemStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ShipItemStatusEnum.CREATED
+    )
+
+class ShipItemContainer(Base,AuditMixin):
+    __tablename__ = "ship_item_container"
+
+    ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"))
+    container_id: Mapped[int] = mapped_column(Integer, ForeignKey("container.id"))
 
 
 class ShipDocument(Base, AuditMixin):

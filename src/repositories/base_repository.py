@@ -65,9 +65,8 @@ class BaseRepository(ABC, Generic[ModelType]):
         def action():
             data = obj_in.copy()
 
-            if self._is_tenant_aware():
+            if self._is_tenant_aware() and "organization_id" not in data:
                 data["organization_id"] = self.organization_id
-
             obj = self.model(**data)
             self.db.add(obj)
             self.db.commit()
