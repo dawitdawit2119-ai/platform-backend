@@ -2,8 +2,9 @@ from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.repositories.dependencies import get_tenant_aware_repository,get_repository
+from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
+from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 
@@ -22,7 +23,8 @@ get_container_repo = get_tenant_aware_repository(ContainerRepository)
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
-
+get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
+get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 
 
 # restricted statuses where update/delete is not allowed
@@ -224,6 +226,71 @@ def suggested_transporters(
         pages=pages,
         per_page=per_page
     )
+
+
+
+@cs_router.post("/ship/{ship_id}/confirm-price", response_model=GenericCUDResponse)
+def confirm_ship_price(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
+    ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
+):
+    """
+    Confirm the price for a ship and update its status to PRICED.
+    CS-only action.
+    Rule: All containers of the ship must be assigned to ShipItems.
+    """
+
+    # 1. Fetch ship
+    ship = ship_repo.get(ship_id)
+
+    # 2. Get all containers attached to the ship
+    ship_containers = [c for c in ship.containers if not c.deleted]
+
+    if not ship_containers:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"No containers found for ship {ship_id}",
+            code="NO_CONTAINERS_FOUND",
+        )
+
+    ship_container_ids = {c.id for c in ship_containers}
+
+    # 3. Fetch ship items using the extended repo method
+    ship_items = ship_item_repo.get_by_ship_id(ship_id)
+
+    if not ship_items:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "No ship items found for this ship",
+            code="NO_SHIP_ITEMS",
+        )
+
+    # 4. Collect container IDs covered by ship items
+    container_ids_in_items = set()
+    for item in ship_items:
+        container_ids_in_items.update(
+            c.id for c in item.containers if not getattr(c, "deleted", False)
+        )
+
+    # 5. Fulfillment check
+    missing_container_ids = ship_container_ids - container_ids_in_items
+    if missing_container_ids:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot confirm price. Containers not priced: {list(missing_container_ids)}",
+            code="CONTAINERS_NOT_PRICED",
+        )
+
+    # 6. All containers are priced → update ship status
+    ship_repo.update(ship_id, {"status": ShipStatusEnum.PRICED})
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Ship {ship_id} price confirmed and status updated to PRICED",
+        result=None,
+    )
+
 
 # Include ship document endpoints
 router.include_router(ship_document.router, prefix="/{ship_id}/documents")
