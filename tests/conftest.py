@@ -87,6 +87,8 @@ def user_and_organization_setup(apply_migrations) -> Dict[str, User | Organizati
         (UserTypeEnum.ADMIN, 0, "admin_user", None),
         (UserTypeEnum.SHIPPER, 0, "shipper_user1", "shipper1"),
         (UserTypeEnum.SHIPPER, 1, "shipper_user2", "shipper2"),
+        (UserTypeEnum.CUSTOMER_SUPPORT, 0, "cs_user1", None),  # <-- Add CS user
+
     ]
 
     for user_type, index, key, org_key in user_types_with_keys:
