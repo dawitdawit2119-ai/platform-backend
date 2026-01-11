@@ -259,13 +259,6 @@ def confirm_ship_price(
     # 3. Fetch ship items using the extended repo method
     ship_items = ship_item_repo.get_by_ship_id(ship_id)
 
-    if not ship_items:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "No ship items found for this ship",
-            code="NO_SHIP_ITEMS",
-        )
-
     # 4. Collect container IDs covered by ship items
     container_ids_in_items = set()
     for item in ship_items:
