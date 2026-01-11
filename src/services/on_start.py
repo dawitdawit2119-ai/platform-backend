@@ -37,6 +37,7 @@ def register_admin(db: Session):
     )
 
     db.add(new_profile)
+    db.flush()
     db.commit()
     db.refresh(new_user)
 

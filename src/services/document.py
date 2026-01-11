@@ -7,7 +7,8 @@ from typing import Set
 from fastapi import UploadFile, HTTPException, status
 
 from src.api.schemas.document import DocumentResponse
-from src.models.models import Document
+from src.api.schemas.ship_document import ShipDocumentResponse
+from src.models.models import Document, ShipDocument
 from src.services.s3_service import S3FileService
 
 ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg",".png"}
@@ -41,6 +42,26 @@ class DocumentService:
             updated_at = doc.updated_at,
             presigned_url = presigned_url
         )
+    
+    @classmethod
+    async def to_ship_document_response(cls, doc: ShipDocument) -> ShipDocumentResponse:
+        # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)
+        presigned_url = await s3_service.generate_presigned_url(doc.file_path,doc.file_ext)
+        
+        return ShipDocumentResponse(
+            id = doc.id,
+            document_type = doc.document_type,
+            file_path = doc.file_path,
+            created_at = doc.created_at,
+            updated_at = doc.updated_at,
+            presigned_url = presigned_url,
+            ship_id=doc.ship_id,
+            status=doc.status,
+            file_ext=doc.file_ext,
+            expired_at=doc.expired_at,
+            rejection_reason=doc.rejection_reason        
+        )
+
 
     @classmethod
     async def save_uploaded_file(cls, file: UploadFile) -> Path:
