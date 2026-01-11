@@ -60,3 +60,7 @@ class ShipItemResponse(BaseModel):
 class ShipItemPaginatedResponse(PaginatedResponse):
     items: List[ShipItemResponse]
 
+
+class ShipItemAssignTruckResponse(BaseModel):
+    status: bool
+    message: str
