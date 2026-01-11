@@ -67,7 +67,7 @@ def list_ships(
 
 
 @cs_router.get("/ship/", response_model=ShipPaginatedResponse)
-def list_ships(
+def list_ships_for_cs(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
 
@@ -97,7 +97,7 @@ def list_ships(
     )
 
 @cs_router.get("/ship/{id}", response_model=ShipResponse)
-def get_ship(id: int, repo: ShipRepository = Depends(get_user_aware_ship_repo)):
+def get_ship_for_cs(id: int, repo: ShipRepository = Depends(get_user_aware_ship_repo)):
     ship = repo.get(id)
     return ShipResponse.model_validate(ship)
 
