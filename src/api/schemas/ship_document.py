@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from datetime import datetime
 from src.domain.enums.document import ShipDocumentTypeEnum, DocumentStatusEnum
@@ -23,6 +23,8 @@ class ShipDocumentUpdate(BaseModel):
 
 
 class ShipDocumentResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     id: int
     ship_id: int
     document_type: ShipDocumentTypeEnum
@@ -31,6 +33,7 @@ class ShipDocumentResponse(BaseModel):
     file_ext: str
     expired_at: Optional[datetime]
     rejection_reason: Optional[str]
+    presigned_url: Optional[str] =None
     created_at: datetime
     updated_at: datetime
 

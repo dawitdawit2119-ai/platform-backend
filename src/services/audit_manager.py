@@ -230,7 +230,7 @@ class AuditManager:
         record_id = None
         if action == "CREATE" and not hasattr(instance, 'id'):
             # For CREATE, we'll get the ID after flush
-            pass
+            record_id = 0
         else:
             record_id = getattr(instance, 'id', None)
         
