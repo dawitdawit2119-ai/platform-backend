@@ -4,8 +4,11 @@ from sqlalchemy import select
 from datetime import datetime, timedelta
 
 from src.main import app
-from src.core.db.session import SessionLocal
 from src.models.models import ShipItem, Ship
+
+from typing import Generator
+from sqlalchemy.orm import Session
+from src.core.db.session import get_db
 
 from tests.register_users_fixture import UserOrgDataFactory
 from tests.test_endpoint_caller import EndpointCaller
@@ -25,6 +28,10 @@ client = TestClient(app)
 # -------------------------------------------------------------------
 # Base fixtures
 # -------------------------------------------------------------------
+
+@pytest.fixture
+def db() -> Generator[Session, None, None]:
+    yield from get_db()
 
 @pytest.fixture
 def shipper_caller():
@@ -158,13 +165,17 @@ def confirmed_ship_price(cs_caller, authenticated_cs_user, test_ship, test_ship_
 # Tests
 # -------------------------------------------------------------------
 
-def test_confirm_ship_price_updates_status(confirmed_ship_price, test_ship):
+
+def test_confirm_ship_price_updates_status(
+    confirmed_ship_price,
+    test_ship,
+    db: Session,
+):
     resp = confirmed_ship_price
+
     assert resp["status"] is True
     assert f"Ship {test_ship['id']} price confirmed" in resp["success_message"]
 
-    db = SessionLocal()
     ship = db.get(Ship, test_ship["id"])
     assert ship.status == ShipStatusEnum.PRICED
-
 
