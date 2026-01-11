@@ -186,7 +186,7 @@ def list_assigned_ship_for_transporter(
     organization_id: int = Depends(get_current_user_tenant),
     repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
 ):
-    items, total, page, per_page, pages = repo.get_ships_by_transporter(transporter_id=organization_id, page=page, per_page=per_page)
+    items, total, page, per_page, pages = repo.list_ships_by_transporter(transporter_id=organization_id, page=page, per_page=per_page)
     
     return ShipTransporterPaginatedResponse(
         status=True,
@@ -197,6 +197,15 @@ def list_assigned_ship_for_transporter(
         pages=pages,
         per_page=per_page
     )
+
+@transporter_router.get("/{ship_id}", response_model=ShipTransporterResponse)
+def get_ship_by_transporter(
+    ship_id: int,
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
+):
+    return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
+
 
 
 @cs_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)

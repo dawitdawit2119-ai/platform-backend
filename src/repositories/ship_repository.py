@@ -19,7 +19,7 @@ class ShipRepository(BaseRepository[Ship]):
         return self._execute(action)
 
 
-    def get_ships_by_transporter(
+    def list_ships_by_transporter(
         self,
         transporter_id: int,
         page: int = 1,
@@ -68,3 +68,35 @@ class ShipRepository(BaseRepository[Ship]):
         result = self.db.execute(stmt).scalars().all()
 
         return result, total, page, per_page, pages
+    
+    def get_ship_by_transporter(
+        self,
+        transporter_id: int,
+        ship_id: int,
+    ):
+        stmt = (
+            select(Ship)
+            .join(Ship.ship_items)
+            .where(
+                ShipItem.transporter_id == transporter_id,
+                ShipItem.ship_id == ship_id,
+            )
+        )
+
+        stmt = self._apply_deleted_filter(stmt, [False])
+
+        stmt = stmt.options(
+            selectinload(Ship.ship_items),
+            with_loader_criteria(
+                ShipItem,
+                lambda cls: (
+                    (cls.transporter_id == transporter_id)
+                    & (cls.ship_id == ship_id)
+                ),
+                include_aliases=True,
+            ),
+        )
+
+        def action():
+            return self.db.execute(stmt).scalars().one()
+        return self._execute(action)

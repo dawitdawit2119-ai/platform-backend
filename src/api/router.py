@@ -37,7 +37,7 @@ api_router.include_router(gps_devices.router, prefix="/gps-devices", tags=["GPS 
 api_router.include_router(container.router, prefix="/container", tags=["Container"])
 api_router.include_router(ship.router, prefix="/ship", tags=["Ship"])
 api_router.include_router(ship.cs_router, prefix="/cs", tags=["CustomerSupport"])
-api_router.include_router(ship.transporter_router, prefix="/transporter", tags=["Transporter"])
+api_router.include_router(ship.transporter_router, prefix="/ship/transporter", tags=["Ship"])
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"])
 
 # Protected routes
