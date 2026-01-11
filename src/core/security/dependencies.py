@@ -122,7 +122,7 @@ def get_current_user_tenant(
 
 
 # TODO REFACTOR if not required remove
-transporter_only = require_roles("transporter")
+transporter_only = require_roles(UserTypeEnum.TRANSPORTER.value)
 shipper_only = require_roles(UserTypeEnum.SHIPPER.value)
 cs_only = require_roles(UserTypeEnum.CUSTOMER_SUPPORT.value)
 
