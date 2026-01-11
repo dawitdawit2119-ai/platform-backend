@@ -66,6 +66,41 @@ def list_ships(
     )
 
 
+@cs_router.get("/ship/", response_model=ShipPaginatedResponse)
+def list_ships_for_cs(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+
+    origin: Optional[LocationEnum] = None,
+    destination: Optional[LocationEnum] = None,
+    status: Optional[ShipStatusEnum] = None,
+
+    repo: ShipRepository = Depends(get_user_aware_ship_repo),
+):
+    filters = {
+        "origin": origin.value if origin else None,
+        "destination": destination.value if destination else None,
+        "status": status.value if status else None,
+    }
+
+
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+
+    return ShipPaginatedResponse(
+        status=True,
+        message="Ships fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
+
+@cs_router.get("/ship/{id}", response_model=ShipResponse)
+def get_ship_for_cs(id: int, repo: ShipRepository = Depends(get_user_aware_ship_repo)):
+    ship = repo.get(id)
+    return ShipResponse.model_validate(ship)
+
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_ship(
     payload: ShipCreate, 
