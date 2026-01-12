@@ -27,7 +27,7 @@ get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
-get_user_awre_container_repo = get_user_aware_repository(ContainerRepository)
+get_user_aware_container_repo = get_user_aware_repository(ContainerRepository)
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
 
@@ -301,7 +301,7 @@ def confirm_ship_price(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
-    container_repo: ContainerRepository = Depends(get_user_awre_container_repo),
+    container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
 ):
     """
     Confirm the price for a ship and update its status to PRICED.
