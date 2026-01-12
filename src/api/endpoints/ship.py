@@ -493,7 +493,7 @@ def accept_ship(
         db.rollback()
         raise CustomHTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"Failed to accept ship {ship_id}: {str(exc)}",
+            f"An unexpected error occurred while accepting ship {ship_id}.",
             code="ACCEPT_SHIP_FAILED",
         )
 
