@@ -378,6 +378,12 @@ def request_ship_price(
 
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
+    if ship.status != ShipStatusEnum.CREATED:
+     raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        f"Cannot request price for ship {ship_id} with status {ship.status.value}",
+        code="INVALID_SHIP_STATUS",
+     )
     # 2. Get all active containers
     ship_containers = [c for c in ship.containers if not c.deleted]
 
