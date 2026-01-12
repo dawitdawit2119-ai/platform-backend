@@ -1,18 +1,20 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
-from src.api.schemas.ship_item import ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate
+from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
-from src.models.models import ShipItem, ShipItemDocument
+from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
+from src.repositories.driver_repository import DriverRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.ship_item_document_repository import ShipItemDocumentRepository
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
-from src.core.security.dependencies import shipper_only,cs_only
+from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only
+from src.repositories.truck_repository import TruckRepository
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
 router = APIRouter()
@@ -245,7 +247,78 @@ def delete_ship_item(
     repo.soft_delete(ship_item_id)
     return
 
+"""
 
+TRANSPORTER ASSIGN
+
+"""
+
+ASSIGN_TRUCK_RESTRICTED_STATUSES = [
+  ShipItemStatusEnum.CREATED,
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+]
+
+@router.patch("/{ship_item_id}/assign_truck",
+              dependencies=[Depends(transporter_only)], 
+              response_model=ShipItemAssignTruckResponse)
+def assign_truck(
+    ship_item_id: int,
+    truck_id: int,
+    organization_id = Depends(get_current_user_tenant),
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository))
+):
+    ship_item: ShipItem = repo.get(ship_item_id)
+    if(ship_item.transporter_id != organization_id):
+         raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Invalid Shipper",
+            code="SHIP_ITEM_RESTRICTED_STATUS")
+
+    truck: Truck = truck_repo.get(id=truck_id)
+
+    if ship_item.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot assign truck ship item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
+    ship_item.truck_id = truck.id
+    repo.commit()
+    return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
+
+@router.patch("/{ship_item_id}/assign_driver",
+              dependencies=[Depends(transporter_only)], 
+              response_model=ShipItemAssignTruckResponse)
+def assign_driver(
+    ship_item_id: int,
+    driver_id: int,
+    organization_id = Depends(get_current_user_tenant),
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository))
+):
+    ship_item: ShipItem = repo.get(ship_item_id)
+    if(ship_item.transporter_id != organization_id):
+        raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        f"Invalid Shipper",
+        code="SHIP_ITEM_RESTRICTED_STATUS")
+    
+    driver: Driver = driver_repo.get(id=driver_id)
+
+    if ship_item.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot assign truck ship item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
+    ship_item.driver_id = driver.id
+    repo.commit()
+    return ShipItemAssignTruckResponse(status=True, message="Driver assigend")
+
+"""
+-- end
+"""
 
 @router.post(
     "/{ship_item_id}/documents/",
