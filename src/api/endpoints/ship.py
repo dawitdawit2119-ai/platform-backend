@@ -454,8 +454,7 @@ def accept_ship(
 
     # 3. Fetch current active ship items
     current_ship_items = ship_item_repo.get_by_ship_id(ship_id)
-    current_item_ids = {item.id for item in current_ship_items if not getattr(item, "deleted", False)}
-
+    current_item_ids = {item.id for item in current_ship_items}
     if not current_item_ids:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
