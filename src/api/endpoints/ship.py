@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
+from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
@@ -26,6 +27,7 @@ get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
+get_user_aware_container_repo = get_user_aware_repository(ContainerRepository)
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
 
@@ -294,12 +296,12 @@ def suggested_transporters(
     )
 
 
-
 @cs_router.post("/ship/{ship_id}/confirm-price", response_model=GenericCUDResponse)
 def confirm_ship_price(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
+    container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
 ):
     """
     Confirm the price for a ship and update its status to PRICED.
@@ -309,7 +311,12 @@ def confirm_ship_price(
 
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
-
+    if ship.status != ShipStatusEnum.PRICE_REQUESTED:
+     raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        f"Cannot confirm price for ship {ship_id} with status {ship.status.value}",
+        code="INVALID_SHIP_STATUS",
+     )
     # 2. Get all containers attached to the ship
     ship_containers = [c for c in ship.containers if not c.deleted]
 
@@ -322,7 +329,7 @@ def confirm_ship_price(
 
     ship_container_ids = {c.id for c in ship_containers}
 
-    # 3. Fetch ship items using the extended repo method
+    # 3. Fetch ship items
     ship_items = ship_item_repo.get_by_ship_id(ship_id)
 
     # 4. Collect container IDs covered by ship items
@@ -341,7 +348,14 @@ def confirm_ship_price(
             code="CONTAINERS_NOT_PRICED",
         )
 
-    # 6. All containers are priced → update ship status
+    # 6.a NEW (side-effect only): update containers via repo
+    for container in ship_containers:
+        container_repo.update(
+            container.id,
+            {"status": ContainerStatusEnum.PRICED},
+        )
+
+    # 6.b Existing logic
     ship_repo.update(ship_id, {"status": ShipStatusEnum.PRICED})
 
     return GenericCUDResponse(
@@ -350,6 +364,59 @@ def confirm_ship_price(
         result=None,
     )
 
+
+
+
+@router.post("/ship/{ship_id}/price-request", response_model=GenericCUDResponse)
+def request_ship_price(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
+):
+    """
+    Request price for a ship.
+    Rule:
+    - Ship must have containers
+    - When ship -> PRICE_REQUESTED
+      all related containers -> PRICE_REQUESTED
+    """
+
+    # 1. Fetch ship
+    ship = ship_repo.get(ship_id)
+    if ship.status != ShipStatusEnum.CREATED:
+     raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        f"Cannot request price for ship {ship_id} with status {ship.status.value}",
+        code="INVALID_SHIP_STATUS",
+     )
+    # 2. Get all active containers
+    ship_containers = [c for c in ship.containers if not c.deleted]
+
+    if not ship_containers:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"No containers found for ship {ship_id}. Cannot request price.",
+            code="NO_CONTAINERS_FOUND",
+        )
+
+    # 3. Update containers ONE BY ONE
+    for container in ship_containers:
+        container_repo.update(
+            container.id,
+            {"status": ContainerStatusEnum.PRICE_REQUESTED},
+        )
+
+    # 4. Update ship status
+    ship_repo.update(
+        ship_id,
+        {"status": ShipStatusEnum.PRICE_REQUESTED},
+    )
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Ship {ship_id} price requested successfully",
+        result=None,
+    )
 
 # Include ship document endpoints
 router.include_router(ship_document.router, prefix="/{ship_id}/documents")
