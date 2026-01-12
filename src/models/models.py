@@ -141,7 +141,7 @@ class Ship(Base, AuditMixin, TenantMixin):
 
 class ShipItem(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item"
-    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=True)
     truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"))
     driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"))
     transporter_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
