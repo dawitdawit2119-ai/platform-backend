@@ -22,6 +22,7 @@ class ContainerWeightUnitEnum(Enum):
 
 class ContainerStatusEnum(Enum):
     CREATED = "created"
+    PRICE_REQUESTED = "price_requested"
     PRICED = "priced"
     ACCEPTED_BY_SHIPPER = "accepted_by_shipper"
     REJECTED_BY_SHIPPER = "rejected_by_shipper"
