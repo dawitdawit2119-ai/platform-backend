@@ -121,6 +121,10 @@ class ShipTransporterPaginatedResponse(PaginatedResponse):
 class AssignContainersRequest(BaseModel):
     container_ids: List[int] = Field(..., min_length=1, description="IDs of containers to assign to the ship")
 
+class AssignShipItemsRequest(BaseModel):
+    ship_item_ids: List[int] = Field(..., min_length=1, description="IDs of ship items to continue with ship")
+
+
 class TransporterSuggestion(BaseModel):
     id: int
     name: str
