@@ -80,6 +80,7 @@ if settings.env in (Environment.DEV, Environment.LOCAL):
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
     )
 
 elif settings.env == Environment.PROD:
@@ -95,6 +96,7 @@ elif settings.env == Environment.PROD:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
     )
 
 else:
@@ -113,6 +115,7 @@ else:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
     )
 
 # -------------------------
