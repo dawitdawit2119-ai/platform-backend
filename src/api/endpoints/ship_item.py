@@ -276,7 +276,12 @@ def assign_truck(
             code="SHIP_ITEM_RESTRICTED_STATUS")
 
     truck: Truck = truck_repo.get(id=truck_id)
-
+    if truck.assigend:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Truck already assigend on another ship",
+            code="SHIP_ITEM_RESTRICTED_STATUS")
+    
     if ship_item.status in RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -284,6 +289,8 @@ def assign_truck(
             code="SHIP_ITEM_RESTRICTED_STATUS"
      )
     ship_item.truck_id = truck.id
+    truck.assigend = True
+
     repo.commit()
     return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
 
@@ -306,6 +313,12 @@ def assign_driver(
     
     driver: Driver = driver_repo.get(id=driver_id)
 
+    if driver.assigend:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Driver already assigend on another ship",
+            code="SHIP_ITEM_RESTRICTED_STATUS")
+    
     if ship_item.status in RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -313,6 +326,7 @@ def assign_driver(
             code="SHIP_ITEM_RESTRICTED_STATUS"
      )
     ship_item.driver_id = driver.id
+    driver.assigend = True
     repo.commit()
     return ShipItemAssignTruckResponse(status=True, message="Driver assigend")
 
