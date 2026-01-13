@@ -424,6 +424,7 @@ def request_ship_price(
         result=None,
     )
 
+
 @router.post("/ship/{ship_id}/accept-ship", response_model=GenericCUDResponse)
 def accept_ship(
     ship_id: int,
@@ -455,6 +456,7 @@ def accept_ship(
     # 3. Fetch current active ship items
     current_ship_items = ship_item_repo.get_by_ship_id(ship_id)
     current_item_ids = {item.id for item in current_ship_items}
+
     if not current_item_ids:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -473,22 +475,33 @@ def accept_ship(
 
     # 5. Begin atomic block using the shared session
     db: Session = ship_repo.db  # shared session between repos
-    try:
-        # 5.a Disassociate non-selected ship items directly in session
-        non_selected_ids = current_item_ids - set(payload.ship_item_ids)
-        if non_selected_ids:
-            stmt = select(ShipItem).where(ShipItem.id.in_(non_selected_ids))
-            items_to_update = db.scalars(stmt).all()
-            for item in items_to_update:
-                item.ship_id = None  # disassociate
 
-        # 5.b Update ship status directly in session
+    try:
+        # 5.a Disassociate non-selected ship items
+        non_selected_ids = current_item_ids - set(payload.ship_item_ids)
+
+        if non_selected_ids:
+            stmt = (
+                select(ShipItem)
+                .where(ShipItem.id.in_(non_selected_ids))
+            )
+            items_to_update = db.scalars(stmt).all()
+
+            for item in items_to_update:
+                # 1 unlink containers from ship
+                for container in item.containers:
+                    container.ship_id = None
+
+                # 2 unlink ship item from ship
+                item.ship_id = None
+
+        # 5.b Update ship status
         ship.status = ShipStatusEnum.ACCEPTED_BY_SHIPPER
 
-        # 5.c Commit everything at once
+        # 5.c Commit once
         db.commit()
 
-    except Exception as exc:
+    except Exception:
         db.rollback()
         raise CustomHTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
