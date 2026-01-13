@@ -22,6 +22,7 @@ class TruckBase(BaseModel):
     capacity_quintal: int
     libre_key: Optional[str] = None
     gps_device_id: Optional[int] = None
+    assigend: bool = False
 
 class TruckCreate(TruckBase):
     pass
@@ -40,6 +41,7 @@ class TruckUpdate(BaseModel):
     capacity_quintal: Optional[int] = None
     libre_key: Optional[str] = None
     gps_device_id: Optional[int] = None
+    assigend: Optional[bool] = None
 
 class TruckRead(TruckBase):
     id: int
