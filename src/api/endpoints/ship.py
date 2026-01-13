@@ -1,18 +1,20 @@
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.models.models import ShipItem
+from src.models.models import ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
+from src.repositories.ship_item_container_repository import ShipItemContainerRepository
+
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
@@ -33,6 +35,7 @@ get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_user_aware_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item = get_tenant_aware_repository(ShipItemRepository)
+get_user_aware_ship_itm_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
@@ -371,8 +374,6 @@ def confirm_ship_price(
     )
 
 
-
-
 @router.post("/ship/{ship_id}/price-request", response_model=GenericCUDResponse)
 def request_ship_price(
     ship_id: int,
@@ -425,12 +426,17 @@ def request_ship_price(
     )
 
 
+
+
+
 @router.post("/ship/{ship_id}/accept-ship", response_model=GenericCUDResponse)
 def accept_ship(
     ship_id: int,
     payload: AssignShipItemsRequest,
     ship_repo: ShipRepository = Depends(get_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item),
+    ship_item_container_repo: ShipItemContainerRepository = Depends(get_user_aware_ship_itm_container_repo),
+    container_repo: ContainerRepository = Depends(get_container_repo),
 ):
     """
     Shipper accepts a ship by selecting ship items.
@@ -438,7 +444,7 @@ def accept_ship(
     Rules:
     - Ship status must be PRICED
     - Only selected ship items remain linked
-    - Non-selected ship items are disassociated
+    - Non-selected ship items are HARD DELETED
     - Ship status updated to ACCEPTED_BY_SHIPPER
     """
 
@@ -453,7 +459,7 @@ def accept_ship(
             code="INVALID_SHIP_STATUS",
         )
 
-    # 3. Fetch current active ship items
+    # 3. Fetch current ship items
     current_ship_items = ship_item_repo.get_by_ship_id(ship_id)
     current_item_ids = {item.id for item in current_ship_items}
 
@@ -464,7 +470,7 @@ def accept_ship(
             code="NO_SHIP_ITEMS",
         )
 
-    # 4. Validate selected ship items belong to ship
+    # 4. Validate selected ship items
     invalid_ids = set(payload.ship_item_ids) - current_item_ids
     if invalid_ids:
         raise CustomHTTPException(
@@ -473,47 +479,32 @@ def accept_ship(
             code="INVALID_SHIP_ITEMS",
         )
 
-    # 5. Begin atomic block using the shared session
-    db: Session = ship_repo.db  # shared session between repos
+    # 5. Identify non-selected ship items
+    non_selected_ids = current_item_ids - set(payload.ship_item_ids)
+    non_selected_items = ship_item_repo.get_by_ids(non_selected_ids)
 
-    try:
-        # 5.a Disassociate non-selected ship items
-        non_selected_ids = current_item_ids - set(payload.ship_item_ids)
+    # 6. Process non-selected items
+    for item in non_selected_items:
+        # 6.1 Unlink containers
+        for container in item.containers:
+            container_repo.update(container.id, {"ship_id": None})
 
-        if non_selected_ids:
-            stmt = (
-                select(ShipItem)
-                .where(ShipItem.id.in_(non_selected_ids))
-            )
-            items_to_update = db.scalars(stmt).all()
+            # 6.2 Delete association rows in ship_item_container
+            sic_id = ship_item_container_repo.get_id(item.id, container.id)
+            if sic_id:
+                ship_item_container_repo.hard_delete(sic_id)
 
-            for item in items_to_update:
-                # 1 unlink containers from ship
-                for container in item.containers:
-                    container.ship_id = None
+        # 6.3 Hard delete ship item
+        ship_item_repo.hard_delete(item.id)
 
-                # 2 unlink ship item from ship
-                item.ship_id = None
-
-        # 5.b Update ship status
-        ship.status = ShipStatusEnum.ACCEPTED_BY_SHIPPER
-
-        # 5.c Commit once
-        db.commit()
-
-    except Exception:
-        db.rollback()
-        raise CustomHTTPException(
-            status.HTTP_500_INTERNAL_SERVER_ERROR,
-            f"An unexpected error occurred while accepting ship {ship_id}.",
-            code="ACCEPT_SHIP_FAILED",
-        )
-
+    # 7. Update ship status
+    ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
     return GenericCUDResponse(
         status=True,
         success_message=f"Ship {ship_id} accepted successfully by shipper.",
         result=None,
     )
+
 
 
 # Include ship document endpoints

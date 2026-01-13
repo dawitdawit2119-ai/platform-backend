@@ -136,12 +136,9 @@ class Ship(Base, AuditMixin, TenantMixin):
     ship_item_documents = relationship("ShipItemDocument",back_populates="ship")
 
 
-
-
-
 class ShipItem(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item"
-    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=True)
+    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
     truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"))
     driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"))
     transporter_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
