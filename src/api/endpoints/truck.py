@@ -85,6 +85,7 @@ def list_trucks(
     registration_date: Optional[date] = None,
     gov_id: Optional[str] = None,
     gps_device_id: Optional[int] = None,
+    assigend: Optional[bool] = None,
     repo: TruckRepository = Depends(get_truck_repo),
 ):
     filters = build_filters(
@@ -100,6 +101,7 @@ def list_trucks(
         registration_date=registration_date,
         gov_id=gov_id,
         gps_device_id=gps_device_id,
+        assigend=assigend
     )
 
     items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)

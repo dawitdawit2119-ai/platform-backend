@@ -30,6 +30,7 @@ def list_drivers(
     email: Optional[str] = None,
     driver_license_number: Optional[str] = None,
     status: Optional[str] = None,
+    assigend: Optional[bool] = None,
     repo: DriverRepository = Depends(get_driver_repo),
 ):
     filters = build_filters(
@@ -39,6 +40,7 @@ def list_drivers(
         email=email,
         driver_license_number=driver_license_number,
         status=status,
+        assigend=assigend
     )
 
     items, total, page, per_page, pages = repo.paginated_list(

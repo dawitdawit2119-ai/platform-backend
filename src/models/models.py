@@ -274,6 +274,8 @@ class Truck(Base, AuditMixin, TenantMixin):
 
     libre_key: Mapped[Optional[str]] = mapped_column(nullable=True)
 
+    assigend: Mapped[Optional[str]] = mapped_column(Boolean, default=False, nullable=False)
+
     gps_device_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("gps_device.id"))
     gps_device = relationship("GPSDevice", foreign_keys=[gps_device_id], uselist=False)
     documents = relationship("Document", back_populates="truck")
@@ -291,6 +293,7 @@ class Driver(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=DriverStatusEnum.ACTIVE,
     )
+    assigend: Mapped[Optional[str]] = mapped_column(Boolean, default=False, nullable=False)
     documents = relationship("Document", back_populates="driver")
 
 
