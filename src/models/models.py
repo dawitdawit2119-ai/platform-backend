@@ -135,6 +135,8 @@ class Ship(Base, AuditMixin, TenantMixin):
     ship_documents = relationship("ShipDocument", back_populates="ship")
     containers = relationship("Container", back_populates="ship")
     ship_item_documents = relationship("ShipItemDocument",back_populates="ship")
+    payment_ships = relationship("PaymentShip", back_populates="ship")
+
 
 
 class ShipItem(Base, AuditMixin, TenantMixin):
@@ -238,12 +240,6 @@ class Payment(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=PaymentTypeEnum.COMMISSION,
     )
-    transporter_id: Mapped[int] = mapped_column(
-        Integer,
-        ForeignKey("organization.id"),
-        nullable=False
-    )
-
     total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     vat: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     payment_method: Mapped[PaymentMethodEnum] = mapped_column(
@@ -254,6 +250,18 @@ class Payment(Base, AuditMixin, TenantMixin):
     transaction_receipt: Mapped[Optional[str]] = mapped_column(String(2000))
     paid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ship_items = relationship("ShipItem", back_populates="payment")
+    payment_ships = relationship("PaymentShip", back_populates="payment")
+
+
+
+class PaymentShip(Base, AuditMixin):
+    __tablename__ = "payment_ship"
+    payment_id: Mapped[int] = mapped_column(Integer,ForeignKey("payment.id"),nullable=False)
+    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"),nullable=False)
+    transporter_id: Mapped[int] = mapped_column(Integer,ForeignKey("organization.id"),nullable=False)
+    payment = relationship("Payment", back_populates="payment_ships")
+    ship = relationship("Ship", back_populates="payment_ships")
+    transporter = relationship("Organization")
 
 class Truck(Base, AuditMixin, TenantMixin):
     __tablename__ = "truck"

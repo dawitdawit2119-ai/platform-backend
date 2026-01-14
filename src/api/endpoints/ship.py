@@ -17,6 +17,7 @@ from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.payment_repository import PaymentRepository
+from src.repositories.payment_ship_repository import PaymentShipRepository
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
@@ -30,6 +31,8 @@ router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
 get_payment_repo = get_tenant_aware_repository(PaymentRepository)
+get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
+
 
 # For cs routes
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
@@ -55,11 +58,11 @@ RESTRICTED_STATUSES = [
 COMMISSION_RATE = Decimal("0.03")
 VAT_RATE = Decimal("0.15")
 
-
 def generate_commission_payments_for_ship(
     ship_id: int,
     ship_item_repo,
     payment_repo,
+    payment_ship_repo,
 ):
     ship_items = ship_item_repo.get_by_ship_id(ship_id)
     if not ship_items:
@@ -83,7 +86,6 @@ def generate_commission_payments_for_ship(
         total = commission + vat
 
         payment = payment_repo.create({
-            "transporter_id": transporter_id,
             "total": total,
             "vat": vat,
         })
@@ -93,6 +95,13 @@ def generate_commission_payments_for_ship(
                 item.id,
                 {"payment_id": payment.id}
             )
+
+        payment_ship_repo.create({
+            "payment_id": payment.id,
+            "ship_id": ship_id,
+            "transporter_id": transporter_id,
+        })
+
 
 
 @router.get("/", response_model=ShipPaginatedResponse)
@@ -484,6 +493,7 @@ def accept_ship(
     ship_item_container_repo: ShipItemContainerRepository = Depends(get_user_aware_ship_itm_container_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
     payment_repo:PaymentRepository = Depends(get_payment_repo),
+    payment_ship_repo:PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
     """
     Shipper accepts a ship by selecting ship items.
@@ -550,7 +560,7 @@ def accept_ship(
     ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
 
     # 8. Generate commission payments for transporters
-    generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo)
+    generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo,payment_ship_repo)
 
     return GenericCUDResponse(
         status=True,
