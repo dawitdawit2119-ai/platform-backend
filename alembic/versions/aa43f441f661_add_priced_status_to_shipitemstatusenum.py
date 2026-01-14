@@ -1,7 +1,7 @@
 """Add PRICED status to ShipItemStatusEnum
 
 Revision ID: aa43f441f661
-Revises: b52cd107e261
+Revises: b52cd107e261 
 Create Date: 2026-01-14 11:31:44.608530
 
 """
