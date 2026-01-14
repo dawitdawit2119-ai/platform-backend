@@ -1,7 +1,13 @@
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
-from datetime import datetime
-from src.domain.enums.container import ContainerSizeEnum, ContainerStatusEnum, ContainerTypeEnum, ContainerWeightUnitEnum
+from datetime import datetime, date
+
+from src.domain.enums.container import (
+    ContainerSizeEnum,
+    ContainerStatusEnum,
+    ContainerTypeEnum,
+    ContainerWeightUnitEnum,
+)
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -9,7 +15,8 @@ from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.enums.truck import TruckAxleTypeEnum, TruckStatusEnum, TruckTypeEnum
 
-# JSONB restricted schema for facilities
+# Facility
+
 class FacilityDetails(BaseModel):
     country: str
     region: str
@@ -18,6 +25,7 @@ class FacilityDetails(BaseModel):
     contact_name: str
     contact_phone_number: str
     contact_email: Optional[EmailStr] = None
+
 
 class FacilityDetailsResponse(BaseModel):
     country: Optional[str]
@@ -28,20 +36,24 @@ class FacilityDetailsResponse(BaseModel):
     contact_phone_number: Optional[str]
     contact_email: Optional[EmailStr] = None
 
-# JSONB restricted schema for shipment details
+# Shipment Details
+
 class ShipmentDetails(BaseModel):
     bill_of_lading_number: str = Field(..., max_length=100)
     pickup_number: Optional[str] = Field(None, max_length=10)
     delivery_number: Optional[str] = Field(None, max_length=10)
 
-class ShipmentDetailsResponse(BaseModel):
-    bill_of_lading_number: Optional[str] = Field(..., max_length=100)
-    pickup_number: Optional[str] = Field(None, max_length=10)
-    delivery_number: Optional[str] = Field(None, max_length=10)
 
-# Create schema
+class ShipmentDetailsResponse(BaseModel):
+    bill_of_lading_number: Optional[str]
+    pickup_number: Optional[str]
+    delivery_number: Optional[str]
+
+# Ship Create / Update
+
+
 class ShipCreate(BaseModel):
-    shipper_id: Optional[int] = None  # not required from client
+    shipper_id: Optional[int] = None
     origin: LocationEnum
     destination: LocationEnum
     pickup_date: datetime
@@ -51,7 +63,7 @@ class ShipCreate(BaseModel):
     shipment_details: Optional[ShipmentDetails]
     status: Optional[ShipStatusEnum]
 
-# Update schema
+
 class ShipUpdate(BaseModel):
     origin: Optional[LocationEnum] = None
     destination: Optional[LocationEnum] = None
@@ -62,7 +74,10 @@ class ShipUpdate(BaseModel):
     shipment_details: Optional[ShipmentDetails] = None
     status: Optional[ShipStatusEnum] = None
 
-# Response schema
+
+# Ship Response
+
+
 class ShipResponse(BaseModel):
     id: int
     shipper_id: int
@@ -75,19 +90,18 @@ class ShipResponse(BaseModel):
     shipment_details: Optional[ShipmentDetails]
     status: ShipStatusEnum
 
-    model_config = {
-        "from_attributes": True
-    }
+    model_config = ConfigDict(from_attributes=True)
 
-# Paginated response
+
 class ShipPaginatedResponse(PaginatedResponse):
     items: List[ShipResponse]
 
-##
+
+# Ship Item (Light)
 
 class ShipItemSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     status: ShipItemStatusEnum
     computed_price: float
@@ -95,10 +109,12 @@ class ShipItemSchema(BaseModel):
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
-        
+
+# Transporter Ship View
+
 class ShipTransporterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-    
+
     id: int
     shipper_id: int
     origin: LocationEnum
@@ -112,17 +128,19 @@ class ShipTransporterResponse(BaseModel):
     ship_items: List[ShipItemSchema] = []
 
 
-
 class ShipTransporterPaginatedResponse(PaginatedResponse):
     items: List[ShipTransporterResponse]
 
-##
+# Assignments
 
 class AssignContainersRequest(BaseModel):
-    container_ids: List[int] = Field(..., min_length=1, description="IDs of containers to assign to the ship")
+    container_ids: List[int] = Field(..., min_length=1)
+
 
 class AssignShipItemsRequest(BaseModel):
-    ship_item_ids: List[int] = Field(..., min_length=1, description="IDs of ship items to continue with ship")
+    ship_item_ids: List[int] = Field(..., min_length=1)
+
+# Transporter Suggestion
 
 
 class TransporterSuggestion(BaseModel):
@@ -132,22 +150,11 @@ class TransporterSuggestion(BaseModel):
     email: str
     containers_covered: int
 
+
 class TransporterSuggestionResponse(PaginatedResponse):
     items: List[TransporterSuggestion]
 
-
-
-
-
-
-###
-from datetime import datetime, date
-from typing import Optional, List
-from pydantic import BaseModel
-
-# =========================
-# Truck
-# =========================
+# Supporting Responses
 
 class TruckResponse(BaseModel):
     id: int
@@ -156,37 +163,20 @@ class TruckResponse(BaseModel):
     vin: str
     plate_number: str
     registration_date: date
-    gov_id: Optional[str]
-    make: Optional[str]
-    model: Optional[str]
-    year: Optional[int]
-    color: Optional[str]
     capacity_quintal: int
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
-
-# =========================
-# Driver
-# =========================
 
 class DriverResponse(BaseModel):
     id: int
-    first_name: Optional[str]
-    last_name: Optional[str]
     phone_number: str
     email: str
     driver_license_number: str
     status: DriverStatusEnum
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
-
-# =========================
-# Container
-# =========================
 
 class ContainerResponse(BaseModel):
     id: int
@@ -196,21 +186,11 @@ class ContainerResponse(BaseModel):
     gross_weight: float
     gross_weight_unit: ContainerWeightUnitEnum
     tare_weight: Optional[float]
-    container_details: Optional[dict]
-    return_location_info: Optional[dict]
-    sequencing_priority: Optional[int]
-    recommended_truck_type: Optional[TruckTypeEnum]
-    recommended_axle_type: Optional[TruckAxleTypeEnum]
     is_returning: bool
     status: ContainerStatusEnum
 
-    class Config:
-        from_attributes = True
+    model_config = ConfigDict(from_attributes=True)
 
-
-# =========================
-# ShipItem
-# =========================
 
 class ShipItemResponse(BaseModel):
     id: int
@@ -223,33 +203,4 @@ class ShipItemResponse(BaseModel):
     driver: Optional[DriverResponse]
     containers: List[ContainerResponse] = []
 
-    class Config:
-        from_attributes = True
-
-
-# =========================
-# Ship
-# =========================
-
-class ShipTransporterResponse(BaseModel):
-    id: int
-    shipper_id: int
-    origin: LocationEnum
-    destination: LocationEnum
-    pickup_date: datetime
-    delivery_date: datetime
-
-    pickup_facility: Optional[FacilityDetailsResponse]
-    delivery_facility: Optional[FacilityDetailsResponse]
-    shipment_details: Optional[ShipmentDetailsResponse]
-
-    status: ShipStatusEnum
-
-    ship_items: List[ShipItemResponse] = []
-    containers: List[ContainerResponse] = []
-
-    class Config:
-        from_attributes = True
-
-
-##
+    model_config = ConfigDict(from_attributes=True)
