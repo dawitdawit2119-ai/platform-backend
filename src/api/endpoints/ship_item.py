@@ -288,8 +288,14 @@ def assign_truck(
             f"Cannot assign truck ship item with status {ship_item.status.value}",
             code="SHIP_ITEM_RESTRICTED_STATUS"
      )
-    ship_item.truck_id = truck.id
-    truck.assigend = True
+    
+    # Missing unassignment logic
+    if ship_item.truck_id:  # If truck already assigned
+        old_truck = truck_repo.get(ship_item.truck_id)
+        old_truck.assigend = False  # Unassign previous truck
+
+    ship_item.truck_id = truck.id     # Assign new truck
+    truck.assigend = True            # Mark new truck as assigned
 
     repo.commit()
     return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
@@ -325,8 +331,14 @@ def assign_driver(
             f"Cannot assign truck ship item with status {ship_item.status.value}",
             code="SHIP_ITEM_RESTRICTED_STATUS"
      )
-    ship_item.driver_id = driver.id
-    driver.assigend = True
+    
+    # Missing unassignment logic
+    if ship_item.driver_id:  # If driver already assigned
+        old_driver = driver_repo.get(ship_item.driver_id)
+        old_driver.assigend = False  # Unassign previous driver
+
+    ship_item.driver_id = driver.id   # Assign new driver
+    driver.assigend = True            # Mark new driver as assigned
     repo.commit()
     return ShipItemAssignTruckResponse(status=True, message="Driver assigend")
 

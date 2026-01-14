@@ -16,6 +16,7 @@ class DriverUpdate(BaseModel):
     email: Optional[EmailStr] = None
     driver_license_number: Optional[str] = Field(None, min_length=1, max_length=100)
     status: Optional[DriverStatusEnum] = None
+    assigend: Optional[bool] = None
 
 class DriverResponse(BaseModel):
     id: int
@@ -26,6 +27,7 @@ class DriverResponse(BaseModel):
     driver_license_number: str
     organization_id: int
     status: str
+    assigend: bool = False
 
     model_config = {
         "from_attributes": True
