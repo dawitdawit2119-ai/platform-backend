@@ -1,8 +1,8 @@
-"""WP-78 adding fields to payment model and adjusting relationships with ship item
+"""WP-78 adding fields to payment model
 
-Revision ID: 72e6f8298287
+Revision ID: bcaf61b626ff
 Revises: d175ca2ae30c
-Create Date: 2026-01-13 21:08:53.790703
+Create Date: 2026-01-14 08:49:47.137672
 
 """
 from typing import Sequence, Union
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '72e6f8298287'
+revision: str = 'bcaf61b626ff'
 down_revision: Union[str, Sequence[str], None] = 'd175ca2ae30c'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None

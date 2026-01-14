@@ -1,4 +1,5 @@
 from datetime import datetime, date
+from decimal import Decimal
 import uuid
 from typing import Optional
 from sqlalchemy import JSON, UUID, Numeric, String
@@ -243,8 +244,8 @@ class Payment(Base, AuditMixin, TenantMixin):
         nullable=False
     )
 
-    total: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
-    vat: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    vat: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     payment_method: Mapped[PaymentMethodEnum] = mapped_column(
         SAEnum(PaymentMethodEnum, native_enum=False, length=50),
         nullable=False,
