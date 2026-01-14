@@ -548,8 +548,10 @@ def accept_ship(
 
     # 7. Update ship status
     ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
-    #8 generate combined payments for ship items
-    generate_commission_payments_for_ship(ship_id=ship_id,ship_item_repo=ship_item_repo,payment_repo=payment_repo,)
+
+    # 8. Generate commission payments for transporters
+    generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo)
+
     return GenericCUDResponse(
         status=True,
         success_message=f"Ship {ship_id} accepted successfully by shipper.",
