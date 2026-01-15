@@ -367,12 +367,6 @@ def confirm_ship_price(
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
     container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
 ):
-    """
-    Confirm the price for a ship and update its status to PRICED.
-    CS-only action.
-    Rule: All containers of the ship must be assigned to ShipItems.
-    """
-
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
     if ship.status != ShipStatusEnum.PRICE_REQUESTED:
@@ -495,18 +489,7 @@ def accept_ship(
     payment_repo:PaymentRepository = Depends(get_payment_repo),
     payment_ship_repo:PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
-    """
-    Shipper accepts a ship by selecting ship items.
-
-    Rules:
-    - Ship status must be PRICED
-    - Only selected ship items remain linked
-    - Non-selected ship items are HARD DELETED
-    - Ship status updated to ACCEPTED_BY_SHIPPER
-    """
-
-
-
+  
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
 
@@ -572,3 +555,33 @@ def accept_ship(
 
 # Include ship document endpoints
 router.include_router(ship_document.router, prefix="/{ship_id}/documents")
+
+@transporter_router.get(
+    "/{ship_id}/payment",
+    status_code=status.HTTP_200_OK,
+)
+def get_payment_for_ship(
+    ship_id: int,
+    transporter_id: int = Depends(get_current_user_tenant),
+    payment_ship_repo: PaymentShipRepository = Depends(
+        get_user_aware_repository(PaymentShipRepository)
+    ),
+):
+   
+    payment = payment_ship_repo.get_payment_for_ship_and_transporter(
+        ship_id=ship_id,
+        transporter_id=transporter_id,
+    )
+
+    if not payment:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Payment not found for this ship or you are not authorized",
+            code="PAYMENT_NOT_FOUND",
+        )
+
+    return {
+        "status": True,
+        "message": "Payment fetched successfully",
+        "result": payment,
+    }
