@@ -34,21 +34,21 @@ def get_assignments(
     }
 
 
+
 @router.get(
-    "/{transporter_id}/ship/{ship_id}/invoice",
-    dependencies=[Depends(transporter_only)],
+    "/ship/{ship_id}/invoice",
     response_class=Response,
 )
 def generate_transporter_invoice(
     ship_id: int,
-    transporter_id: int,
     ship_repo=Depends(get_user_aware_ship_repo),
     payment_ship_repo=Depends(get_payment_ship_repo),
-):
+    user: dict = Depends(transporter_only)
+):  
     # 1. Check if unpaid payment exists
     has_unpaid = payment_ship_repo.unpaid_exists_by_ship_and_transporter(
         ship_id=ship_id,
-        transporter_id=transporter_id,
+        transporter_id=user.get("organization_id"),
     )
 
     if not has_unpaid:
@@ -64,7 +64,7 @@ def generate_transporter_invoice(
     # 3. Build invoice context
     context = build_transporter_invoice_context(
         ship=ship,
-        transporter_id=transporter_id,
+        transporter_id=user.get("organization_id"),
     )
 
     # 4. Render PDF
@@ -82,7 +82,8 @@ def generate_transporter_invoice(
         headers={
             "Content-Disposition": (
                 f"inline; filename=transporter_invoice_"
-                f"ship_{ship_id}_transporter_{transporter_id}.pdf"
+                f"ship_{ship_id}_transporter_{user.get('organization_id')}.pdf"
+
             )
         },
     )
