@@ -44,7 +44,7 @@ def generate_transporter_invoice(
     ship_repo=Depends(get_user_aware_ship_repo),
     payment_ship_repo=Depends(get_payment_ship_repo),
     user: dict = Depends(transporter_only)
-):  
+):
     # 1. Check if unpaid payment exists
     has_unpaid = payment_ship_repo.unpaid_exists_by_ship_and_transporter(
         ship_id=ship_id,
