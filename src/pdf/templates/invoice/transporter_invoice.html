@@ -1,15 +1,38 @@
 {% extends "base.html" %}
 
 {% block content %}
-<h3>Transporter Invoice</h3>
 
-<p>
-    <strong>Ship ID:</strong> {{ ship.id }}<br>
-    <strong>Route:</strong> {{ ship.origin.value }} → {{ ship.destination.value }}<br>
-    <strong>Pickup:</strong> {{ ship.pickup_date.strftime('%d-%b-%Y') }}<br>
-    <strong>Delivery:</strong> {{ ship.delivery_date.strftime('%d-%b-%Y') }}
-</p>
 
+<div style="margin-bottom: 20px;">
+    <div style="margin-left: 5px;">
+        <p><strong>Invoice #:</strong> {{ invoice_number }}</p>
+        <p><strong>Invoice Date:</strong> {{ generated_at.strftime('%d-%b-%Y') }}</p>
+    </div>
+</div>
+
+<!-- Transporter Invoice Header -->
+<div style="margin-bottom: 20px;">
+    <h2 style="margin-bottom: 8px;">Shipment Details</h2>
+    <div style="line-height: 1.6; margin-left: 5px;">
+        <p><strong>Ship ID:</strong> {{ ship.id }}</p>
+        <p><strong>Route:</strong> {{ ship.origin.value }} → {{ ship.destination.value }}</p>
+        <p><strong>Pickup Date:</strong> {{ ship.pickup_date.strftime('%d-%b-%Y') }}</p>
+        <p><strong>Delivery Date:</strong> {{ ship.delivery_date.strftime('%d-%b-%Y') }}</p>
+    </div>
+</div>
+
+<!-- Bill To Section -->
+<div style="margin-bottom: 20px;">
+    <h3 style="margin-bottom: 8px;">Bill To</h3>
+    <div style="line-height: 1.6; margin-left: 5px;">
+        <p><strong>Company:</strong> {{ transporter.name }}</p>
+        <p><strong>Email:</strong> {{ transporter.email }}</p>
+        <p><strong>Phone:</strong> {{ transporter.phone }}</p>
+        {% if transporter.address %}<p><strong>Address:</strong> {{ transporter.address }}</p>{% endif %}
+    </div>
+</div>
+
+<!-- Ship Items Table -->
 <table border="1" cellspacing="0" cellpadding="5">
     <thead>
         <tr>
@@ -45,6 +68,7 @@
 
 <br>
 
+<!-- Totals Table -->
 <table border="1" cellspacing="0" cellpadding="5">
     <tr>
         <td>Subtotal</td>
@@ -63,5 +87,5 @@
         <th class="right">{{ totals.grand_total }}</th>
     </tr>
 </table>
-{% endblock %}
 
+{% endblock %}

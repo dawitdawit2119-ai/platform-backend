@@ -8,9 +8,12 @@ from src.pdf.renderer import render_pdf
 from src.repositories.dependencies import get_user_aware_repository
 from src.repositories.payment_ship_repository import PaymentShipRepository
 from src.repositories.ship_repository import ShipRepository
+from src.repositories.organization_repository import OrganizationRepository
 
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
+get_organization_repo = get_user_aware_repository(OrganizationRepository)
+
 
 
 router = APIRouter(
@@ -43,12 +46,18 @@ def generate_transporter_invoice(
     ship_id: int,
     ship_repo=Depends(get_user_aware_ship_repo),
     payment_ship_repo=Depends(get_payment_ship_repo),
-    user: dict = Depends(transporter_only)
+    user: dict = Depends(transporter_only),
+    org_repo=Depends(get_organization_repo),
 ):
-    # 1. Check if unpaid payment exists
+    transporter_id = user.get("organization_id")
+
+    # 1. Fetch ship (fail fast if not found / not accessible)
+    ship = ship_repo.get(ship_id)
+
+    # 2. Check unpaid payment exists
     has_unpaid = payment_ship_repo.unpaid_exists_by_ship_and_transporter(
         ship_id=ship_id,
-        transporter_id=user.get("organization_id"),
+        transporter_id=transporter_id,
     )
 
     if not has_unpaid:
@@ -58,35 +67,46 @@ def generate_transporter_invoice(
             code="NO_UNPAID_PAYMENT",
         )
 
-    # 2. Fetch ship
-    ship = ship_repo.get(ship_id)
+    # 3. Fetch transporter org
+    org = org_repo.get(transporter_id)
 
-    # 3. Build invoice context
+    # 4. Build invoice context
     context = build_transporter_invoice_context(
         ship=ship,
-        transporter_id=user.get("organization_id"),
+        transporter_id=transporter_id,
     )
 
-    # 4. Render PDF
+    if not context.get("invoice_number"):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Invoice cannot be generated without a payment",
+            code="INVOICE_NO_PAYMENT",
+        )
+
+    # 5. Render PDF
     pdf = render_pdf(
         "invoice/transporter_invoice.html",
         {
+            "transporter": {
+                "name": org.name,
+                "email": org.email,
+                "phone": org.phone,
+            },
+            "content": {
+                "type": "INVOICE",
+            },
             **context,
         },
     )
 
-    # 5. Return PDF response with deterministic filename
+    # 6. Return PDF response
     return Response(
         content=pdf,
         media_type="application/pdf",
         headers={
             "Content-Disposition": (
                 f"inline; filename=transporter_invoice_"
-                f"ship_{ship_id}_transporter_{user.get('organization_id')}.pdf"
-
+                f"{context['invoice_number']}.pdf"
             )
         },
     )
-
-
-
