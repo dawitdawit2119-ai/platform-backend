@@ -1,7 +1,7 @@
 """WP-78 adding fields to payment model and adjusting relationships
 
 Revision ID: a2aa26f45328
-Revises: d175ca2ae30c 
+Revises: d175ca2ae30c
 Create Date: 2026-01-14 11:32:52.926200
 
 """
