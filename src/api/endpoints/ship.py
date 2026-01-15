@@ -26,7 +26,6 @@ from src.api.schemas.ship import (
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
-
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)

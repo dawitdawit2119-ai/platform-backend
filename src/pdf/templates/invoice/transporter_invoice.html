@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+
+{% block content %}
+
+
+<div style="margin-bottom: 20px;">
+    <div style="margin-left: 5px;">
+        <p><strong>Invoice #:</strong> {{ invoice_number }}</p>
+        <p><strong>Invoice Date:</strong> {{ generated_at.strftime('%d-%b-%Y') }}</p>
+    </div>
+</div>
+
+<!-- Transporter Invoice Header -->
+<div style="margin-bottom: 20px;">
+    <h2 style="margin-bottom: 8px;">Shipment Details</h2>
+    <div style="line-height: 1.6; margin-left: 5px;">
+        <p><strong>Ship ID:</strong> {{ ship.id }}</p>
+        <p><strong>Route:</strong> {{ ship.origin.value }} → {{ ship.destination.value }}</p>
+        <p><strong>Pickup Date:</strong> {{ ship.pickup_date.strftime('%d-%b-%Y') }}</p>
+        <p><strong>Delivery Date:</strong> {{ ship.delivery_date.strftime('%d-%b-%Y') }}</p>
+    </div>
+</div>
+
+<!-- Bill To Section -->
+<div style="margin-bottom: 20px;">
+    <h3 style="margin-bottom: 8px;">Bill To</h3>
+    <div style="line-height: 1.6; margin-left: 5px;">
+        <p><strong>Company:</strong> {{ transporter.name }}</p>
+        <p><strong>Email:</strong> {{ transporter.email }}</p>
+        <p><strong>Phone:</strong> {{ transporter.phone }}</p>
+        {% if transporter.address %}<p><strong>Address:</strong> {{ transporter.address }}</p>{% endif %}
+    </div>
+</div>
+
+<!-- Ship Items Table -->
+<table border="1" cellspacing="0" cellpadding="5">
+    <thead>
+        <tr>
+            <th>Ship Item</th>
+            <th>Container Number</th>
+            <th>Type</th>
+            <th>Size</th>
+            <th>Weight (kg)</th>
+            <th class="right">Computed Price</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for item in items %}
+            {% set item_index = loop.index %}
+            {% set row_span = item.containers|length %}
+            {% for c in item.containers %}
+                <tr>
+                    {% if loop.first %}
+                        <td rowspan="{{ row_span }}">Item {{ item_index }}</td>
+                    {% endif %}
+                    <td>{{ c.container_number }}</td>
+                    <td>{{ c.type }}</td>
+                    <td>{{ c.size }}</td>
+                    <td>{{ c.weight }}</td>
+                    {% if loop.first %}
+                        <td rowspan="{{ row_span }}" class="right">{{ item.computed_price }}</td>
+                    {% endif %}
+                </tr>
+            {% endfor %}
+        {% endfor %}
+    </tbody>
+</table>
+
+<br>
+
+<!-- Totals Table -->
+<table border="1" cellspacing="0" cellpadding="5">
+    <tr>
+        <td>Subtotal</td>
+        <td class="right">{{ totals.subtotal }}</td>
+    </tr>
+    <tr>
+        <td>Commission (3%)</td>
+        <td class="right">{{ totals.commission }}</td>
+    </tr>
+    <tr>
+        <td>VAT (15%)</td>
+        <td class="right">{{ totals.vat }}</td>
+    </tr>
+    <tr>
+        <th>Total Commission Due</th>
+        <th class="right">{{ totals.grand_total }}</th>
+    </tr>
+</table>
+
+{% endblock %}
