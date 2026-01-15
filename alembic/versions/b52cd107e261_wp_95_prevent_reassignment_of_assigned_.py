@@ -1,7 +1,7 @@
 """WP-95-prevent-reassignment-of-assigned-truck-and-driver-and-support-assigned-filter-on-list-endpoints
 
 Revision ID: b52cd107e261
-Revises: d175ca2ae30c
+Revises: a2aa26f45328
 Create Date: 2026-01-13 16:07:39.782051
 
 """
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = 'b52cd107e261'
-down_revision: Union[str, Sequence[str], None] = 'd175ca2ae30c'
+down_revision: Union[str, Sequence[str], None] = 'a2aa26f45328'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

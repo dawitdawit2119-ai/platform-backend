@@ -9,6 +9,7 @@ class ShipItemDocumentTypeEnum(Enum):
 
 class ShipItemStatusEnum(Enum):
     CREATED = "created"
+    PRICED = "priced"
     ACCEPTED_BY_SHIPPER = "accepted_by_shipper"
     REJECTED_BY_SHIPPER = "rejected_by_shipper"
 

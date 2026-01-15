@@ -1,6 +1,6 @@
 from pydantic import BaseModel, Field
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict
 from src.api.schemas.container import ContainerResponse
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
@@ -64,3 +64,33 @@ class ShipItemPaginatedResponse(PaginatedResponse):
 class ShipItemAssignTruckResponse(BaseModel):
     status: bool
     message: str
+
+
+class TransporterShipItem(BaseModel):
+    id: int
+    ship_id: int
+    truck_id: Optional[int] = None
+    driver_id: Optional[int] = None
+    transporter_id: int
+    containers: List[ContainerResponse] = []
+    computed_price: float
+    currency: str
+    deleted: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {
+        "from_attributes": True
+    }
+
+
+class TransporterGroupedResponse(BaseModel):
+    transporter_id: int
+    ship_items: List[TransporterShipItem] = []
+    total_price: float
+    total_containers: int
+    currency: str
+
+
+class PricedShipItemsAggregatedResponse(PaginatedResponse):
+    items: List[TransporterGroupedResponse]

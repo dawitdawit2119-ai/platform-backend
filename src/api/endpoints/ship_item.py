@@ -1,10 +1,11 @@
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
-from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate
+from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
+from src.domain.enums.ship import ShipStatusEnum
 from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
@@ -54,6 +55,69 @@ def validate_document_belongs_to_ship_item(
         )
 
     return document
+
+
+@router.get("/shipper", dependencies=[Depends(shipper_only)], response_model=PricedShipItemsAggregatedResponse)
+def list_priced_ship_items_for_shipper(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    ship_id: Optional[int] = None,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+):
+    filters = {
+        "ship_id": ship_id,
+        "status": ShipItemStatusEnum.PRICED.value  # Only get PRICED ship items
+    }
+    
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+    
+    # Group ship items by transporter
+    transporter_groups = {}
+    for item in items:
+        transporter_id = item.transporter_id
+        if transporter_id not in transporter_groups:
+            transporter_groups[transporter_id] = {
+                "transporter_id": transporter_id,
+                "ship_items": [],
+                "total_price": 0.0,
+                "total_containers": 0,
+                "currency": item.currency
+            }
+        
+        # Add ship item to group
+        transporter_groups[transporter_id]["ship_items"].append(TransporterShipItem.model_validate(item))
+        transporter_groups[transporter_id]["total_price"] += float(item.computed_price)
+        transporter_groups[transporter_id]["total_containers"] += len(item.containers)
+    
+    # Convert to response format
+    grouped_items = [TransporterGroupedResponse(**group) for group in transporter_groups.values()]
+
+    return PricedShipItemsAggregatedResponse(
+        status=True,
+        message="Priced ship items fetched successfully",
+        items=grouped_items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
+
+
+@router.get("/{id}/shipper", dependencies=[Depends(shipper_only)], response_model=ShipItemResponse)
+def get_priced_ship_item_for_shipper(
+    id: int,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+):
+    ship_item = repo.get(id)
+    
+    # Ensure the ship item has PRICED status
+    if ship_item.status != ShipItemStatusEnum.PRICED:
+        raise HTTPException(
+            status_code=404,
+            detail="Priced ship item not found"
+        )
+    
+    return ShipItemResponse.model_validate(ship_item)
 
 
 @router.get("/",dependencies=[Depends(cs_only)], response_model=ShipItemPaginatedResponse)
