@@ -1,0 +1,17 @@
+<link rel="stylesheet" href="{{ styles_path }}">
+
+<header>
+    <img src="{{ logo_path }}" class="logo" alt="Company Logo">
+    <div class="company-info">
+        <strong>Wetruck Techenable Solutions PLC</strong><br>
+        U4,10th Floor, TM5 Tower, Bole, Addis Ababa, Ethiopia<br>
+        +251 92 000 6666
+    </div>
+</header>
+
+{% block content %}{% endblock %}
+
+<footer>
+    <span>Generated: {{ generated_at }}</span>
+    <img src="{{ stamp_path }}" class="stamp" alt="Stamp">
+</footer>
