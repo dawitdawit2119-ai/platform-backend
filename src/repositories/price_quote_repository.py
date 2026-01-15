@@ -1,10 +1,12 @@
-from typing import Optional
+from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, select, func, or_
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, joinedload
 from src.models.models import PriceQuote, Container, Organization
 from datetime import datetime, timezone
 from src.repositories.base_repository import BaseRepository
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
+
+
 class PriceQuoteRepository(BaseRepository[PriceQuote]):
     model = PriceQuote
 
@@ -139,3 +141,117 @@ class PriceQuoteRepository(BaseRepository[PriceQuote]):
         return items, total
 
 
+
+
+
+
+
+    def find_price_quotes_grouped_by_organization(
+        self,
+        origin: str,
+        destination: str,
+        gross_weights: List[float],
+        container_size: str,
+        truck_type: Optional[str] = None,
+        axle_type: Optional[str] = None,
+        as_of: Optional[datetime] = None,
+        include_draft: bool = False,
+    ) -> List[Dict[str, Any]]:
+        """
+        Returns price quotes grouped by organization.
+        Each item contains:
+        - organization: basic fields (id, type, name, email, phone)
+        - price_quotes: list of matching PriceQuote dicts for that organization
+        """
+        if not gross_weights:
+            return []
+
+        as_of = as_of or datetime.utcnow()
+
+        # Build OR conditions for weights
+        weight_conditions = [
+            and_(
+                PriceQuote.gross_weight_min <= float(w),
+                PriceQuote.gross_weight_max >= float(w)
+            )
+            for w in gross_weights
+        ]
+
+        # Main query: PriceQuote + eager load Organization
+        stmt = (
+            select(PriceQuote)
+            .join(PriceQuote.organization)  # makes organization available
+            .options(joinedload(PriceQuote.organization))  # eager load to avoid N+1
+            .where(
+                PriceQuote.origin == origin,
+                PriceQuote.destination == destination,
+                PriceQuote.container_size == container_size,
+                
+                # Weight condition (any weight matches the range)
+                or_(*weight_conditions),
+                
+                # Validity
+                or_(PriceQuote.valid_from.is_(None), PriceQuote.valid_from <= as_of),
+                or_(PriceQuote.valid_to.is_(None), PriceQuote.valid_to >= as_of),
+            )
+        )
+
+        # Optional filters
+        if truck_type:
+            stmt = stmt.where(PriceQuote.truck_type == truck_type)
+        if axle_type:
+            stmt = stmt.where(PriceQuote.axle_type == axle_type)
+
+        if not include_draft:
+            stmt = stmt.where(
+                PriceQuote.status.not_in(["REJECTED", "CANCELLED"])
+            )
+
+        # Execute
+        quotes = self.db.execute(stmt).scalars().all()
+
+        # Group by organization_id in Python
+        grouped: Dict[int, Dict[str, Any]] = {}
+
+        for quote in quotes:
+            org = quote.organization
+            org_id = org.id
+
+            if org_id not in grouped:
+                grouped[org_id] = {
+                    "organization": {
+                        "id": org.id,
+                        "type": org.type,
+                        "name": org.name,
+                        "email": org.email,
+                        "phone": org.phone,
+                    },
+                    "price_quotes": []
+                }
+
+            # Add quote data
+            grouped[org_id]["price_quotes"].append({
+                "id": quote.id,
+                "origin": quote.origin,
+                "destination": quote.destination,
+                "gross_weight_min": quote.gross_weight_min,
+                "gross_weight_max": quote.gross_weight_max,
+                "truck_type": quote.truck_type,
+                "container_size": quote.container_size,
+                "axle_type": quote.axle_type,
+                "amount": float(quote.amount),
+                "currency": quote.currency,
+                "valid_from": quote.valid_from.isoformat() if quote.valid_from else None,
+                "valid_to": quote.valid_to.isoformat() if quote.valid_to else None,
+                "status": quote.status,
+            })
+
+        # Sort quotes per organization by amount (optional)
+        for group in grouped.values():
+            group["price_quotes"].sort(key=lambda q: q["amount"])
+
+        # Convert to list (you can sort organizations by name if desired)
+        result = list(grouped.values())
+        result.sort(key=lambda x: x["organization"].get("name", "").lower())
+
+        return result
