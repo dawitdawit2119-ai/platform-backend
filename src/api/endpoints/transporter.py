@@ -116,6 +116,8 @@ def generate_transporter_invoice(
     )
 
 
+
+
 @router.post("/createOrder",response_model=GenericCUDResponse)
 def create_order(
     order_create: TelebirrOrderCreate,
@@ -161,7 +163,11 @@ def create_order(
     try:
         response_json = response.json()
     except ValueError:
-        logger.exception("Telebirr integration returned non-JSON body")
+        logger.exception(
+            "Telebirr integration returned non-JSON body",
+            extra={"response_text": response.text},
+         )
+
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Telebirr integration response malformed",
