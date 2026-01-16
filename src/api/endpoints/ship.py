@@ -9,8 +9,11 @@ from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.models.models import ShipItem, ShipItemContainer
-from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
-from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
+from src.repositories.dependencies import (
+    get_repository,
+    get_tenant_aware_repository,
+    get_user_aware_repository,
+)
 from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
@@ -26,7 +29,6 @@ from src.api.schemas.ship import (
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
-
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
@@ -563,17 +565,14 @@ router.include_router(ship_document.router, prefix="/{ship_id}/documents")
 def get_payment_for_ship(
     ship_id: int,
     transporter_id: int = Depends(get_current_user_tenant),
-    payment_ship_repo: PaymentShipRepository = Depends(
-        get_user_aware_repository(PaymentShipRepository)
-    ),
+    payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
-   
-    payment = payment_ship_repo.get_payment_for_ship_and_transporter(
+    exists = payment_ship_repo.exists_by_ship_and_transporter(
         ship_id=ship_id,
         transporter_id=transporter_id,
     )
 
-    if not payment:
+    if not exists:
         raise CustomHTTPException(
             status.HTTP_404_NOT_FOUND,
             "Payment not found for this ship or you are not authorized",
@@ -582,6 +581,6 @@ def get_payment_for_ship(
 
     return {
         "status": True,
-        "message": "Payment fetched successfully",
-        "result": payment,
+        "message": "Payment mapping exists for this ship",
+        "result": None,
     }
