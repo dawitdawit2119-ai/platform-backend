@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -312,13 +313,9 @@ def get_ship_by_transporter(
     return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
 
 
-@cs_router.get("/ship/{id}/price-qoute")
+@cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
 def get_price_qoute_for_ship(
     id: int,
-    sort: str = Query("containers_covered", pattern="^(containers_covered|name)$"),
-    order: str = Query("desc", pattern="^(asc|desc)$"),
-    page: int = Query(1, ge=1),
-
     container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
     ship_repo: ShipRepository = Depends(get_shared_ship_repo),
     quote_repo: PriceQuoteRepository = Depends(get_quote_repo),

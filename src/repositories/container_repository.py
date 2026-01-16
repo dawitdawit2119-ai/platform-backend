@@ -4,7 +4,8 @@ from src.domain.enums.container import ContainerSizeEnum
 from src.models.models import Container
 from src.repositories.base_repository import BaseRepository
 from sqlalchemy.orm import selectinload
-
+from itertools import combinations
+from typing import List
 
 class ContainerRepository(BaseRepository[Container]):
     model = Container
@@ -15,7 +16,56 @@ class ContainerRepository(BaseRepository[Container]):
         containers_stmt = select(Container).where(Container.ship_id == ship_id).options(selectinload(Container.ship))
         return self.db.scalars(containers_stmt).all()
     
+
+
+
     def process_mixed_containers(
+        self,
+        containers_list: List[Container],
+        weight_precision: int = 2
+    ) -> List[float]:
+        """
+        Returns a single flat list containing:
+        1. All 40ft gross weights
+        2. All 20ft individual gross weights
+        3. All possible pairwise sums of 20ft gross weights
+        """
+
+        # Separate containers by size
+        twenty_ft = [
+            c for c in containers_list
+            if c.container_size == ContainerSizeEnum.TWENTY_FEET
+        ]
+        forty_ft = [
+            c for c in containers_list
+            if c.container_size == ContainerSizeEnum.FORTY_FEET
+        ]
+
+        result: List[float] = []
+
+        # 1. 40ft weights
+        for c in forty_ft:
+            result.append(round(c.gross_weight, weight_precision))
+
+        # 2. Individual 20ft weights
+        twenty_weights = [
+            round(c.gross_weight, weight_precision)
+            for c in twenty_ft
+        ]
+        result.extend(twenty_weights)
+
+        # 3. Pairwise sums of 20ft containers
+        for c1, c2 in combinations(twenty_ft, 2):
+            pair_sum = round(
+                c1.gross_weight + c2.gross_weight,
+                weight_precision
+            )
+            result.append(pair_sum)
+
+        return result
+    
+    
+    def process_mixed_containers1(
             self,
         containers_list: List[Container],
         weight_precision: int = 2
@@ -32,14 +82,14 @@ class ContainerRepository(BaseRepository[Container]):
         18655.25, 19320.00, 19575.25]
         """
         # Separate containers by size
-        twenty_ft = [c for c in containers_list if c["size"] == ContainerSizeEnum.TWENTY_FEET]
-        forty_ft  = [c for c in containers_list if c["size"] == ContainerSizeEnum.FORTY_FEET]
+        twenty_ft = [c for c in containers_list if c.container_size == ContainerSizeEnum.TWENTY_FEET]
+        forty_ft  = [c for c in containers_list if c.container_size == ContainerSizeEnum.FORTY_FEET]
 
         # 1. 40ft weights first
-        result = [round(c["gross_weight"], weight_precision) for c in forty_ft]
+        result = [round(c.gross_weight, weight_precision) for c in forty_ft]
 
         # 2. Then all individual 20ft weights
-        twenty_weights = [round(c["gross_weight"], weight_precision) for c in twenty_ft]
+        twenty_weights = [round(c.gross_weight, weight_precision) for c in twenty_ft]
         result.extend(twenty_weights)
 
         # 3. Then all possible pair sums of 20ft (using combinations)
