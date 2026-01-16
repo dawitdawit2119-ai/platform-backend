@@ -67,13 +67,66 @@ def list_priced_ship_items_for_shipper(
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     ship_repo: ShipRepository = Depends(get_ship_repo),
 ):
-    # First try using the original repository method to see if we get data
-    filters = {
-        "ship_id": ship_id,
-        "status": ShipItemStatusEnum.PRICED.value
+    # First get ships with PRICED status for the current shipper
+    ship_filters = {
+        "status": ShipStatusEnum.PRICED.value
     }
     
-    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+    # Get PRICED ships for the current user
+    ships_with_items, ship_total, ship_page, ship_per_page, ship_pages = ship_repo.paginated_list(
+        page=1, per_page=1000, filters=ship_filters  # Get all PRICED ships
+    )
+    
+    if not ships_with_items:
+        return PricedShipItemsAggregatedResponse(
+            status=True,
+            message="Priced ship items fetched successfully",
+            items=[],
+            total=0,
+            page=page,
+            pages=0,
+            per_page=per_page
+        )
+    
+    # Get ship IDs from PRICED ships
+    priced_ship_ids = [ship.id for ship in ships_with_items]
+    
+    # Filter by specific ship_id if provided
+    if ship_id and ship_id not in priced_ship_ids:
+        return PricedShipItemsAggregatedResponse(
+            status=True,
+            message="Priced ship items fetched successfully",
+            items=[],
+            total=0,
+            page=page,
+            pages=0,
+            per_page=per_page
+        )
+    elif ship_id:
+        priced_ship_ids = [ship_id]
+    
+    # Now get ship items for PRICED ships
+    if len(priced_ship_ids) == 1:
+        filters = {"ship_id": priced_ship_ids[0]}
+        items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+    else:
+        # For multiple ship IDs, we need to handle this differently
+        # Let's get items for each ship individually and combine them
+        all_items = []
+        total_count = 0
+        
+        for ship_id in priced_ship_ids:
+            ship_filters = {"ship_id": ship_id}
+            items_for_ship, ship_total, _, _, _ = repo.paginated_list(page=1, per_page=1000, filters=ship_filters)
+            all_items.extend(items_for_ship)
+            total_count += ship_total
+        
+        # Apply pagination to the combined results
+        start_idx = (page - 1) * per_page
+        end_idx = start_idx + per_page
+        items = all_items[start_idx:end_idx]
+        total = total_count
+        pages = (total + per_page - 1) // per_page
     
     # If no items, return early
     if not items:
@@ -106,9 +159,8 @@ def list_priced_ship_items_for_shipper(
             ship_items_by_ship[item.ship_id] = []
         ship_items_by_ship[item.ship_id].append(item)
     
-    # Load ship data once per unique ship
-    unique_ship_ids = list(ship_items_by_ship.keys())
-    ships = {ship.id: ship for ship in ship_repo.get_by_ids(unique_ship_ids)}
+    # Load ship data once per unique ship (we already have the ships)
+    ships = {ship.id: ship for ship in ships_with_items}
     
     # Group ship items by transporter
     transporter_groups = {}
@@ -159,11 +211,18 @@ def get_priced_ship_item_for_shipper(
 ):
     ship_item = repo.get(id)
     
-    # Ensure ship item has PRICED status
-    if ship_item.status != ShipItemStatusEnum.PRICED:
+    if not ship_item:
         raise HTTPException(
             status_code=404,
-            detail="Priced ship item not found"
+            detail="Ship item not found"
+        )
+    
+    # Check if the ship has PRICED status
+    ship = ship_repo.get(ship_item.ship_id)
+    if not ship or ship.status != ShipStatusEnum.PRICED:
+        raise HTTPException(
+            status_code=404,
+            detail="Priced ship item not found - ship is not in PRICED status"
         )
     
     # Get transporter name
@@ -176,7 +235,6 @@ def get_priced_ship_item_for_shipper(
     transporter_name = transporter_result[1] if transporter_result else None
     
     # Load ship data to get origin/destination and all relevant ship information
-    ship = ship_repo.get(ship_item.ship_id)
     if ship:
         ship_item.origin = ship.origin.value if ship.origin else None
         ship_item.destination = ship.destination.value if ship.destination else None
