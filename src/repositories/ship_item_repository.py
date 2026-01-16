@@ -27,3 +27,22 @@ class ShipItemRepository(BaseRepository[ShipItem]):
             return list(self.db.scalars(stmt).all())
 
         return self._execute(action)
+
+    def get_by_ship_and_transporter(
+        self,
+        ship_id: int,
+        transporter_id: int,
+    ) -> List[ShipItem]:
+        stmt = (
+            select(ShipItem)
+            .where(
+                ShipItem.ship_id == ship_id,
+                ShipItem.transporter_id == transporter_id,
+            )
+        )
+        stmt = self._apply_deleted_filter(stmt, [False])
+
+        def action():
+            return list(self.db.scalars(stmt).all())
+
+        return self._execute(action)
