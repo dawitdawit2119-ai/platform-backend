@@ -166,13 +166,28 @@ def get_priced_ship_item_for_shipper(
             detail="Priced ship item not found"
         )
     
-    # Load ship data to get origin/destination
+    # Get transporter name
+    transporter_name_query = (
+        select(Organization.id, Organization.name)
+        .where(Organization.id == ship_item.transporter_id)
+    )
+    transporter_name_query = repo._apply_tenant_scope(transporter_name_query)
+    transporter_result = repo.db.execute(transporter_name_query).first()
+    transporter_name = transporter_result[1] if transporter_result else None
+    
+    # Load ship data to get origin/destination and all relevant ship information
     ship = ship_repo.get(ship_item.ship_id)
     if ship:
         ship_item.origin = ship.origin.value if ship.origin else None
         ship_item.destination = ship.destination.value if ship.destination else None
         ship_item.pickup_date = ship.pickup_date
         ship_item.delivery_date = ship.delivery_date
+        # Add any additional ship information that might be relevant
+        ship_item.shipper_id = ship.shipper_id
+        ship_item.ship_status = ship.status.value if ship.status else None
+    
+    # Add transporter name to ship item
+    ship_item.transporter_name = transporter_name
     
     return ShipItemResponse.model_validate(ship_item)
 
