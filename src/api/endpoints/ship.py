@@ -5,10 +5,11 @@ from typing import List, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.models.models import ShipItem, ShipItemContainer
+from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
@@ -309,6 +310,27 @@ def get_ship_by_transporter(
     repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
 ):
     return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
+
+
+@cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
+def get_price_qoute_for_ship(
+    id: int,
+    container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+    quote_repo: PriceQuoteRepository = Depends(get_quote_repo),
+):
+    ship: Ship = ship_repo.get(id)
+    containers: List[Container] = container_repo.get_container_by_ship_id(ship_id=id)
+    weight_list: List[float] = container_repo.process_mixed_containers(containers_list=containers)
+    
+
+    return quote_repo.find_price_quotes_grouped_by_organization(
+        origin=ship.origin,
+        destination=ship.destination,
+        gross_weights=weight_list,
+        container_size=len(containers)   
+    )
+
 
 
 
