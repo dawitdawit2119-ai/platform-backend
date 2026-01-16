@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     require_captcha: bool = True
 
     company_name: str
+    telebirr_integration_url: str
     model_config = SettingsConfigDict(env_file=".env")
-  
+
 
 settings = Settings()
