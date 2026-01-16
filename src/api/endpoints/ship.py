@@ -5,6 +5,7 @@ from typing import List, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.payment import PaymentResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -560,27 +561,16 @@ router.include_router(ship_document.router, prefix="/{ship_id}/documents")
 
 @transporter_router.get(
     "/{ship_id}/payment",
-    status_code=status.HTTP_200_OK,
+    response_model=List[PaymentResponse]
 )
 def get_payment_for_ship(
     ship_id: int,
     transporter_id: int = Depends(get_current_user_tenant),
     payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
-    exists = payment_ship_repo.exists_by_ship_and_transporter(
+    return payment_ship_repo.get_payments_by_ship_and_transporter(
         ship_id=ship_id,
         transporter_id=transporter_id,
     )
 
-    if not exists:
-        raise CustomHTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "Payment not found for this ship or you are not authorized",
-            code="PAYMENT_NOT_FOUND",
-        )
 
-    return {
-        "status": True,
-        "message": "Payment mapping exists for this ship",
-        "result": None,
-    }
