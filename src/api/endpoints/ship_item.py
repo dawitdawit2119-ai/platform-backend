@@ -6,7 +6,7 @@ from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
+from src.models.models import Driver, ShipItem, ShipItemDocument, Truck, Organization
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
@@ -18,6 +18,8 @@ from src.core.security.dependencies import get_current_user_tenant, shipper_only
 from src.repositories.truck_repository import TruckRepository
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
+from sqlalchemy import select, func
+from sqlalchemy.orm import selectinload
 router = APIRouter()
 
 
@@ -63,28 +65,74 @@ def list_priced_ship_items_for_shipper(
     per_page: int = Query(20, ge=1, le=100),
     ship_id: Optional[int] = None,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
 ):
+    # First try using the original repository method to see if we get data
     filters = {
         "ship_id": ship_id,
-        "status": ShipItemStatusEnum.PRICED.value  # Only get PRICED ship items
+        "status": ShipItemStatusEnum.PRICED.value
     }
     
     items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+    
+    # If no items, return early
+    if not items:
+        return PricedShipItemsAggregatedResponse(
+            status=True,
+            message="Priced ship items fetched successfully",
+            items=[],
+            total=total,
+            page=page,
+            pages=pages,
+            per_page=per_page
+        )
+    
+    # Get transporter IDs and fetch their names
+    transporter_ids = list(set(item.transporter_id for item in items))
+    
+    # Manual query to get transporter names
+    transporter_names_query = (
+        select(Organization.id, Organization.name)
+        .where(Organization.id.in_(transporter_ids))
+    )
+    transporter_names_query = repo._apply_tenant_scope(transporter_names_query)
+    transporter_results = repo.db.execute(transporter_names_query).all()
+    transporter_names = {row[0]: row[1] for row in transporter_results}
+    
+    # Group ship items by ship_id to avoid redundant ship lookups
+    ship_items_by_ship = {}
+    for item in items:
+        if item.ship_id not in ship_items_by_ship:
+            ship_items_by_ship[item.ship_id] = []
+        ship_items_by_ship[item.ship_id].append(item)
+    
+    # Load ship data once per unique ship
+    unique_ship_ids = list(ship_items_by_ship.keys())
+    ships = {ship.id: ship for ship in ship_repo.get_by_ids(unique_ship_ids)}
     
     # Group ship items by transporter
     transporter_groups = {}
     for item in items:
         transporter_id = item.transporter_id
         if transporter_id not in transporter_groups:
+            # Find the ship for this transporter's items
+            ship = ships.get(item.ship_id)
+            transporter_name = transporter_names.get(transporter_id)
+            
             transporter_groups[transporter_id] = {
                 "transporter_id": transporter_id,
+                "transporter_name": transporter_name,
                 "ship_items": [],
                 "total_price": 0.0,
                 "total_containers": 0,
-                "currency": item.currency
+                "currency": item.currency,
+                "origin": ship.origin.value if ship and ship.origin else None,
+                "destination": ship.destination.value if ship and ship.destination else None,
+                "pickup_date": ship.pickup_date if ship else None,
+                "delivery_date": ship.delivery_date if ship else None,
             }
         
-        # Add ship item to group
+        # Add ship item to group (without ship-level data)
         transporter_groups[transporter_id]["ship_items"].append(TransporterShipItem.model_validate(item))
         transporter_groups[transporter_id]["total_price"] += float(item.computed_price)
         transporter_groups[transporter_id]["total_containers"] += len(item.containers)
@@ -107,15 +155,24 @@ def list_priced_ship_items_for_shipper(
 def get_priced_ship_item_for_shipper(
     id: int,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
 ):
     ship_item = repo.get(id)
     
-    # Ensure the ship item has PRICED status
+    # Ensure ship item has PRICED status
     if ship_item.status != ShipItemStatusEnum.PRICED:
         raise HTTPException(
             status_code=404,
             detail="Priced ship item not found"
         )
+    
+    # Load ship data to get origin/destination
+    ship = ship_repo.get(ship_item.ship_id)
+    if ship:
+        ship_item.origin = ship.origin.value if ship.origin else None
+        ship_item.destination = ship.destination.value if ship.destination else None
+        ship_item.pickup_date = ship.pickup_date
+        ship_item.delivery_date = ship.delivery_date
     
     return ShipItemResponse.model_validate(ship_item)
 

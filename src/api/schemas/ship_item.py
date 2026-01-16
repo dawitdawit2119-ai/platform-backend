@@ -43,12 +43,9 @@ class ShipItemResponse(BaseModel):
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
-
     containers: List[ContainerResponse] = []
-
     computed_price: float
     currency: str
-
     deleted: bool
     created_at: datetime
     updated_at: datetime
@@ -86,10 +83,16 @@ class TransporterShipItem(BaseModel):
 
 class TransporterGroupedResponse(BaseModel):
     transporter_id: int
+    transporter_name: Optional[str] = None
     ship_items: List[TransporterShipItem] = []
     total_price: float
     total_containers: int
     currency: str
+    # Ship-level information (same for all items in this group)
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    pickup_date: Optional[datetime] = None
+    delivery_date: Optional[datetime] = None
 
 
 class PricedShipItemsAggregatedResponse(PaginatedResponse):
