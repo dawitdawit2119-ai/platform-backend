@@ -33,8 +33,8 @@ def list_quotes(
     repo: PriceQuoteRepository = Depends(get_quote_repo),
 ):
     filters = build_filters(
-        origin=origin.value if origin else None,
-        destination=destination.value if destination else None,
+        origin=origin.name if origin else None,
+        destination=destination.name if destination else None,
         status=status.value if status else None,
         truck_type=truck_type.value if truck_type else None,
         container_size=container_size.value if container_size else None,

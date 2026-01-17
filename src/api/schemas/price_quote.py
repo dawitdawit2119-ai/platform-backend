@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
@@ -56,3 +56,37 @@ class PriceQuoteResponse(BaseModel):
 
 class PriceQuotePaginatedResponse(PaginatedResponse):
     items: List[PriceQuoteResponse]
+
+
+
+class OrganizationPriceQoute(BaseModel):
+    id: int
+    type: str
+    name: str
+    email: EmailStr
+    phone: str
+    amount: int
+
+
+# class PriceQuoteSchema(BaseModel):
+#     id: int
+#     origin: LocationEnum
+#     destination: LocationEnum
+#     gross_weight_min: int
+#     gross_weight_max: int
+#     truck_type: TruckTypeEnum
+#     container_size: ContainerSizeEnum
+#     axle_type: Optional[TruckAxleTypeEnum] = None
+#     amount: float
+#     currency: str
+#     valid_from: Optional[datetime] = None
+#     valid_to: Optional[datetime] = None
+#     status: PriceQuoteStatusEnum
+
+class OrganizationPriceQuotesSchema(BaseModel):
+    organization: OrganizationPriceQoute
+    price_quotes: List[PriceQuoteResponse]
+
+
+# class PriceQuoteGroupedResponseSchema(BaseModel):
+#     __root__: List[OrganizationPriceQuotesSchema]
