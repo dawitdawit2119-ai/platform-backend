@@ -7,7 +7,7 @@ from src.repositories.base_repository import BaseRepository
 class CaptchaRepository(BaseRepository[Captcha]):
     model = Captcha
 
-    @transactional()
+    # @transactional()
     def test_transaction(self):
 
         new_captcha = Captcha(
@@ -24,7 +24,7 @@ class CaptchaRepository(BaseRepository[Captcha]):
         )
         self.create(obj_in=new_captcha2.to_dict(include_solution=True))
         
-        raise Exception("FAIL")
+        # raise Exception("FAIL")
         return "OK!"
 
 

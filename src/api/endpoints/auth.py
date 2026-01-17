@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import Tuple, select
 from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.api.schemas.captcha import CaptchaData
+from src.core.db.decorators import transactional, transactional_endpoint
 from src.core.db.session import get_db
 from src.core.security.captcha import generate_captcha_text, get_captcha, verify_captcha
 from src.core.security.password import hash_password, verify_password
@@ -34,9 +35,27 @@ router = APIRouter()
 get_user_repo = get_repository(UserRepository)
 get_otp_repo = get_repository(OtpRepository)
 
+# class OtpRepository(BaseRepository[Otp]):
+
 @router.get("/captcha-test")
-def tesy(repo: CaptchaRepository = Depends(get_repository(CaptchaRepository))):
+@transactional_endpoint()
+def tesy(
+    repo: CaptchaRepository = Depends(get_repository(CaptchaRepository)),
+    repo_otp: OtpRepository = Depends(get_repository(OtpRepository))):
     
+    #  user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    # code: Mapped[str] = mapped_column(String(250), nullable=False)
+    # expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    # used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
+
+    new_otp = Otp(
+        user_id = 1,
+        code = "124578",
+        expires_at = datetime.now(UTC) + timedelta(seconds=1000),
+        used = False
+    )
+    # obj_in=repo_otp.model_to_dict(new_otp)
+    repo_otp.create(obj_in=repo_otp.model_to_dict(new_otp))
     return repo.test_transaction()
 
 

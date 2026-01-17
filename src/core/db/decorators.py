@@ -89,3 +89,40 @@ def transactional(readonly: bool = False):
         
         return wrapper
     return decorator
+
+
+def transactional_endpoint():
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            # Collect all repositories
+            repos = []
+            for arg in list(args) + list(kwargs.values()):
+                if hasattr(arg, "db"):
+                    repos.append(arg)
+
+            if not repos:
+                raise RuntimeError("transactional_endpoint requires at least one repository")
+
+            # Ensure all repos share the same session
+            db: Session = repos[0].db
+            for r in repos:
+                if r.db is not db:
+                    raise RuntimeError("All repositories must share the same DB session")
+
+            # Enable transactional flag
+            old_flags = {r: getattr(r, "_in_transaction", False) for r in repos}
+            for r in repos:
+                r._in_transaction = True
+
+            try:
+                with db.begin():
+                    return func(*args, **kwargs)
+            except SQLAlchemyError as e:
+                raise map_sqlalchemy_exception(e)
+            finally:
+                for r, old in old_flags.items():
+                    r._in_transaction = old
+
+        return wrapper
+    return decorator
