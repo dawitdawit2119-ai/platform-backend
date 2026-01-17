@@ -21,6 +21,7 @@ from src.core.security.jwt import (
 )
 from src.email.service import EmailTemplateService
 from src.models.models import Otp, User
+from src.repositories.captcha_repository import CaptchaRepository
 from src.repositories.dependencies import get_repository
 from src.repositories.otp_repository import OtpRepository
 from src.repositories.user_repository import UserRepository
@@ -32,6 +33,13 @@ router = APIRouter()
 
 get_user_repo = get_repository(UserRepository)
 get_otp_repo = get_repository(OtpRepository)
+
+@router.get("/captcha-test")
+def tesy(repo: CaptchaRepository = Depends(get_repository(CaptchaRepository))):
+    
+    return repo.test_transaction()
+
+
 
 @router.get("/captcha", responses={
     200: {

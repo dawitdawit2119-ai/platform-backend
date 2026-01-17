@@ -65,6 +65,8 @@ class ShipUpdate(BaseModel):
 
 # Response schema
 class ShipResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     shipper_id: int
     origin: LocationEnum
@@ -76,9 +78,6 @@ class ShipResponse(BaseModel):
     shipment_details: Optional[ShipmentDetails]
     status: ShipStatusEnum
 
-    model_config = {
-        "from_attributes": True
-    }
 
 # Paginated response
 class ShipPaginatedResponse(PaginatedResponse):

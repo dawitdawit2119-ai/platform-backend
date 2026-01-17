@@ -1,5 +1,5 @@
 from decimal import Decimal
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 from typing import List, Optional, Dict
 from src.api.schemas.container import ContainerResponse
@@ -8,6 +8,8 @@ from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.document import DocumentStatusEnum
 
 class ShipItemDocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_item_id: int
     ship_id: int
@@ -18,9 +20,6 @@ class ShipItemDocumentResponse(BaseModel):
     expired_at: Optional[datetime] = None
     rejection_reason: Optional[str] = None
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 
@@ -39,6 +38,8 @@ class ShipItemUpdate(BaseModel):
 
 
 class ShipItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_id: int
     truck_id: Optional[int] = None
@@ -54,9 +55,6 @@ class ShipItemResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True
-    }
 
 class ShipItemPaginatedResponse(PaginatedResponse):
     items: List[ShipItemResponse]
@@ -68,6 +66,8 @@ class ShipItemAssignTruckResponse(BaseModel):
 
 
 class TransporterShipItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_id: int
     truck_id: Optional[int] = None
@@ -80,9 +80,6 @@ class TransporterShipItem(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class TransporterGroupedResponse(BaseModel):

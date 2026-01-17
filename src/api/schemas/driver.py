@@ -1,4 +1,4 @@
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import Optional,List
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.driver import DriverStatusEnum
@@ -19,6 +19,8 @@ class DriverUpdate(BaseModel):
     assigend: Optional[bool] = None
 
 class DriverResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     first_name: str
     last_name: str
@@ -29,9 +31,6 @@ class DriverResponse(BaseModel):
     status: str
     assigend: bool = False
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class DriverPaginatedResponse(PaginatedResponse):

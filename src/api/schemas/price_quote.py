@@ -1,5 +1,5 @@
 from decimal import Decimal
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
@@ -35,6 +35,8 @@ class PriceQuoteUpdate(BaseModel):
 
 
 class PriceQuoteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     origin: LocationEnum
     destination: LocationEnum
@@ -49,10 +51,6 @@ class PriceQuoteResponse(BaseModel):
     valid_to: Optional[datetime] = None
     status: PriceQuoteStatusEnum
     organization_id: int
-
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class PriceQuotePaginatedResponse(PaginatedResponse):

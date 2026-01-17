@@ -23,7 +23,7 @@ class ShipDocumentUpdate(BaseModel):
 
 
 class ShipDocumentResponse(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", from_attributes=True)
 
     id: int
     ship_id: int
@@ -37,9 +37,6 @@ class ShipDocumentResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class ShipDocumentPaginatedResponse(PaginatedResponse):

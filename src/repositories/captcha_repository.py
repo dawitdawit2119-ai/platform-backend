@@ -1,10 +1,33 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from src.core.db.decorators import transactional
 from src.models.models import Captcha
 from src.repositories.base_repository import BaseRepository
 
 
 class CaptchaRepository(BaseRepository[Captcha]):
     model = Captcha
+
+    @transactional()
+    def test_transaction(self):
+
+        new_captcha = Captcha(
+            captcha_id = "jsdjhjshdjshdj7",
+            solution = "sssss",
+            expires_at = datetime.now(UTC) + timedelta(seconds=1000)
+        )
+        self.create(obj_in=new_captcha.to_dict(include_solution=True))
+
+        new_captcha2 = Captcha(
+            captcha_id = "jsdjhjshdjshdj8",
+            solution = "sssss2",
+            expires_at = datetime.now(UTC) + timedelta(seconds=1000)
+        )
+        self.create(obj_in=new_captcha2.to_dict(include_solution=True))
+        
+        raise Exception("FAIL")
+        return "OK!"
+
+
 
     def get_captcha_by_id(self, captcha_id: str):
         stmt = self.db.query(Captcha).filter(Captcha.captcha_id == captcha_id)
