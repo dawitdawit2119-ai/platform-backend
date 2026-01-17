@@ -59,7 +59,7 @@ def generate_transporter_invoice(
     ship = ship_repo.get(ship_id)
 
     # 2. Check unpaid payment exists
-    has_unpaid = payment_ship_repo.exists_by_ship_and_transporter(
+    has_unpaid = payment_ship_repo.unpaid_exists_by_ship_and_transporter(
         ship_id=ship_id,
         transporter_id=transporter_id,
     )
