@@ -6,7 +6,7 @@ from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.models.models import Driver, ShipItem, ShipItemDocument, Truck, Organization
+from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
@@ -18,8 +18,6 @@ from src.core.security.dependencies import get_current_user_tenant, shipper_only
 from src.repositories.truck_repository import TruckRepository
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
-from sqlalchemy import select, func
-from sqlalchemy.orm import selectinload
 router = APIRouter()
 
 
@@ -140,25 +138,6 @@ def list_priced_ship_items_for_shipper(
             per_page=per_page
         )
     
-    # Get transporter IDs and fetch their names
-    transporter_ids = list(set(item.transporter_id for item in items))
-    
-    # Manual query to get transporter names
-    transporter_names_query = (
-        select(Organization.id, Organization.name)
-        .where(Organization.id.in_(transporter_ids))
-    )
-    transporter_names_query = repo._apply_tenant_scope(transporter_names_query)
-    transporter_results = repo.db.execute(transporter_names_query).all()
-    transporter_names = {row[0]: row[1] for row in transporter_results}
-    
-    # Group ship items by ship_id to avoid redundant ship lookups
-    ship_items_by_ship = {}
-    for item in items:
-        if item.ship_id not in ship_items_by_ship:
-            ship_items_by_ship[item.ship_id] = []
-        ship_items_by_ship[item.ship_id].append(item)
-    
     # Load ship data once per unique ship (we already have the ships)
     ships = {ship.id: ship for ship in ships_with_items}
     
@@ -169,17 +148,13 @@ def list_priced_ship_items_for_shipper(
         if transporter_id not in transporter_groups:
             # Find the ship for this transporter's items
             ship = ships.get(item.ship_id)
-            transporter_name = transporter_names.get(transporter_id)
             
             transporter_groups[transporter_id] = {
                 "transporter_id": transporter_id,
-                "transporter_name": transporter_name,
                 "ship_items": [],
                 "total_price": 0.0,
                 "total_containers": 0,
                 "currency": item.currency,
-                "origin": ship.origin.value if ship and ship.origin else None,
-                "destination": ship.destination.value if ship and ship.destination else None,
                 "pickup_date": ship.pickup_date if ship else None,
                 "delivery_date": ship.delivery_date if ship else None,
             }
@@ -225,27 +200,10 @@ def get_priced_ship_item_for_shipper(
             detail="Priced ship item not found - ship is not in PRICED status"
         )
     
-    # Get transporter name
-    transporter_name_query = (
-        select(Organization.id, Organization.name)
-        .where(Organization.id == ship_item.transporter_id)
-    )
-    transporter_name_query = repo._apply_tenant_scope(transporter_name_query)
-    transporter_result = repo.db.execute(transporter_name_query).first()
-    transporter_name = transporter_result[1] if transporter_result else None
-    
-    # Load ship data to get origin/destination and all relevant ship information
+    # Load ship data to get pickup_date and delivery_date
     if ship:
-        ship_item.origin = ship.origin.value if ship.origin else None
-        ship_item.destination = ship.destination.value if ship.destination else None
         ship_item.pickup_date = ship.pickup_date
         ship_item.delivery_date = ship.delivery_date
-        # Add any additional ship information that might be relevant
-        ship_item.shipper_id = ship.shipper_id
-        ship_item.ship_status = ship.status.value if ship.status else None
-    
-    # Add transporter name to ship item
-    ship_item.transporter_name = transporter_name
     
     return ShipItemResponse.model_validate(ship_item)
 
