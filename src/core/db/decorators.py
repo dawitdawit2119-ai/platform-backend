@@ -38,7 +38,28 @@ def transactional(readonly: bool = False):
             
             # Ensure methods know they are inside a transaction
             # kwargs['transactional'] = True
-            
+
+            # Set a temporary flag on self
+            old_flag = getattr(self, "_in_transaction", False)
+            self._in_transaction = True
+
+            try:
+                if already_in_transaction:
+                    # Nested transaction
+                    with db.begin_nested():
+                        return func(self, *args, **kwargs)
+                else:
+                    with db.begin():
+                        return func(self, *args, **kwargs)
+            except Exception as e:
+                if isinstance(e, SQLAlchemyError):
+                    raise map_sqlalchemy_exception(e, model=getattr(self, 'model', None))
+                raise
+            finally:
+                # Restore previous state
+                self._in_transaction = old_flag
+
+            """
             # If already in a transaction, use savepoint for nested transaction
             if already_in_transaction:
                 with db.begin_nested():
@@ -64,6 +85,7 @@ def transactional(readonly: bool = False):
                         if isinstance(e, SQLAlchemyError):
                             raise map_sqlalchemy_exception(e, model=getattr(self, 'model', None))
                         raise
+            """
         
         return wrapper
     return decorator

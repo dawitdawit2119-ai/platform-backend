@@ -32,6 +32,7 @@ class BaseRepository(ABC, Generic[ModelType]):
         self.tenant_enabled = tenant_enabled
         self.db.info["current_user_id"] = current_user_id
         self.db.info["organization_id"] = organization_id
+        self._in_transaction = False
 
         # Optional: validate that model is set (helps catch errors early)
         if not getattr(self, "model", None):
@@ -61,7 +62,7 @@ class BaseRepository(ABC, Generic[ModelType]):
 
     # === CRUD Operations ===
     
-    def create(self, obj_in: Dict[str, Any], transactional=False) -> ModelType:
+    def create(self, obj_in: Dict[str, Any]) -> ModelType:
         def action():
             data = obj_in.copy()
 
@@ -75,7 +76,7 @@ class BaseRepository(ABC, Generic[ModelType]):
             self.db.refresh(obj)  
 
             # Commit only if not in a transactional context
-            if not transactional:
+            if not self._in_transaction:
                 self.db.commit()
 
             return obj
@@ -117,7 +118,7 @@ class BaseRepository(ABC, Generic[ModelType]):
 
         return list(self.db.scalars(stmt).all())
 
-    def update(self, id: int, obj_in: Dict[str, Any], transactional=False) -> Optional[ModelType]:
+    def update(self, id: int, obj_in: Dict[str, Any]) -> Optional[ModelType]:
         stmt = select(self.model).where(
             self.model.id == id,
             self.model.deleted.is_(False),
@@ -137,7 +138,7 @@ class BaseRepository(ABC, Generic[ModelType]):
             self.db.flush()
             self.db.refresh(obj)
 
-            if not transactional:
+            if not self._in_transaction:
                 self.db.commit()
 
             return obj
@@ -181,7 +182,7 @@ class BaseRepository(ABC, Generic[ModelType]):
 
         return [(name, length) for name, length in unique_columns.items()]
     
-    def soft_delete(self, id: int, transactional=False) -> bool:
+    def soft_delete(self, id: int) -> bool:
         def action():
             # Fetch instance (respect tenant + not deleted)
             stmt = select(self.model).where(
@@ -203,14 +204,14 @@ class BaseRepository(ABC, Generic[ModelType]):
             obj.deleted = True
 
             self.db.flush()
-            if not transactional:
+            if not self._in_transaction:
                 self.db.commit()
 
             return True
 
         return self._execute(action)
     
-    def hard_delete(self, id: int, transactional=False) -> bool:
+    def hard_delete(self, id: int) -> bool:
         def action():
             # Fetch instance (respect tenant + not deleted)
             stmt = select(self.model).where(
@@ -225,7 +226,7 @@ class BaseRepository(ABC, Generic[ModelType]):
             # Delete the object
             self.db.delete(obj)
             self.db.flush()
-            if not transactional:
+            if not self._in_transaction:
                 self.db.commit()
             return True
 
