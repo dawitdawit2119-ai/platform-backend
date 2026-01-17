@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
 from datetime import datetime
@@ -90,7 +91,7 @@ class ShipItemSchema(BaseModel):
     
     id: int
     status: ShipItemStatusEnum
-    computed_price: float
+    computed_price: Decimal
     currency: str
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
@@ -215,7 +216,7 @@ class ContainerResponse(BaseModel):
 class ShipItemResponse(BaseModel):
     id: int
     transporter_id: int
-    computed_price: float
+    computed_price: Decimal
     currency: str
     status: ShipItemStatusEnum
 

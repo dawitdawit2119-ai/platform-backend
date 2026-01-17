@@ -154,7 +154,7 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     payment_id: Mapped[Optional[int]] = mapped_column(Integer,ForeignKey("payment.id"),nullable=True)
     payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
-    computed_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    computed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     status: Mapped[ShipItemStatusEnum] = mapped_column(
         SAEnum(ShipItemStatusEnum, native_enum=False, length=50),
@@ -412,7 +412,7 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
         SAEnum(TruckAxleTypeEnum, native_enum=False, length=50),
         nullable=True,
     )
-    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
