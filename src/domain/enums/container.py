@@ -17,8 +17,6 @@ class ContainerTypeEnum(Enum):
 
 class ContainerWeightUnitEnum(Enum):
     KG = "kg"
-    TONS = "tons"
-    LBS = "lbs"
 
 class ContainerStatusEnum(Enum):
     CREATED = "created"
