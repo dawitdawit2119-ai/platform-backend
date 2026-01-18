@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, List
 from sqlalchemy import select
 from src.models.models import Ship, ShipItem
 from src.repositories.base_repository import BaseRepository
@@ -18,6 +18,17 @@ class ShipRepository(BaseRepository[Ship]):
 
         return self._execute(action)
 
+    def get_by_ids(self, ids: List[int]) -> List[Ship]:
+        if not ids:
+            return []
+
+        stmt = select(Ship).where(Ship.id.in_(ids))
+        stmt = self._apply_deleted_filter(stmt, [False])
+
+        def action():
+            return list(self.db.scalars(stmt).all())
+
+        return self._execute(action)
 
     def list_ships_by_transporter(
         self,
