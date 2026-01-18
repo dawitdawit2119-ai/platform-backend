@@ -400,6 +400,11 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
     )
     gross_weight_min: Mapped[int] = mapped_column(Integer, nullable=False)
     gross_weight_max: Mapped[int] = mapped_column(Integer, nullable=False)
+    gross_weight_unit: Mapped[ContainerWeightUnitEnum] = mapped_column(
+        SAEnum(ContainerWeightUnitEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ContainerWeightUnitEnum.KG,
+    )
     truck_type: Mapped[TruckTypeEnum] = mapped_column(
         SAEnum(TruckTypeEnum, native_enum=False, length=50),
         nullable=False,
