@@ -500,7 +500,7 @@ def assign_driver(
 
 @router.post(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -509,6 +509,7 @@ async def upload_ship_item_document(
     ship_item_id: int,
     document_type: ShipItemDocumentTypeEnum = Form(..., description="Type of the document"),
     file: UploadFile = File(..., description="The document file to upload"),
+    container_id: Optional[int] = Form(None, description="Container ID if document is for a specific container"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
 ):
@@ -521,6 +522,7 @@ async def upload_ship_item_document(
         "ship_id": ship_item.ship_id,
         "ship_item_id": ship_item_id,
         "file_ext": file_ext,
+        "container_id": container_id,
 
     }
     return repo_document.create(document)

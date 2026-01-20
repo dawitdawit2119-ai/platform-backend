@@ -1,5 +1,4 @@
 from jinja2 import Environment, FileSystemLoader
-from weasyprint import HTML, CSS
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -10,6 +9,15 @@ env = Environment(
 
 
 def render_pdf(template_name: str, context: dict) -> bytes:
+    # Lazy import to avoid startup errors if GTK+ libraries aren't available
+    try:
+        from weasyprint import HTML, CSS
+    except (ImportError, OSError) as e:
+        raise RuntimeError(
+            "WeasyPrint is not available. Please install GTK+ runtime libraries. "
+            "On Windows, download from: https://github.com/tschoonj/GTK-for-Windows-Runtime-Environment-Installer/releases"
+        ) from e
+    
     logo_path = (BASE_DIR / "assets/logo.png").as_uri()
     stamp_path = (BASE_DIR / "assets/stamp.png").as_uri()
     styles_path = (BASE_DIR / "assets/styles.css").as_uri()

@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     mail_username: str
     mail_password: str
     mail_from: str
+    database_url:str = ""
     mail_port: int
     mail_server: str
     otp_validity_minutes: int = 60
@@ -31,7 +32,7 @@ class Settings(BaseSettings):
     require_captcha: bool = True
 
     company_name: str
-    telebirr_integration_url: str
+    telebirr_integration_url: str = ""
     model_config = SettingsConfigDict(env_file=".env")
 
 
