@@ -10,6 +10,7 @@ from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum,ShipDocumentTypeEnum
 from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
@@ -26,6 +27,9 @@ from src.repositories.container_repository import ContainerRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.payment_repository import PaymentRepository
 from src.repositories.payment_ship_repository import PaymentShipRepository
+from src.repositories.document_repository import DocumentRepository
+from src.repositories.ship_document_repository import ShipDocumentRepository
+
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
@@ -39,6 +43,8 @@ get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
 get_payment_repo = get_tenant_aware_repository(PaymentRepository)
 get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
+get_document_repo = get_tenant_aware_repository(DocumentRepository)
+get_ship_document_repo = get_tenant_aware_repository(ShipDocumentRepository)
 
 
 # For cs routes
@@ -183,7 +189,27 @@ def create_ship(
     payload: ShipCreate, 
     repo: ShipRepository = Depends(get_ship_repo), 
     current_user_payload: dict = Depends(get_current_user),
+    document_repo: DocumentRepository = Depends(get_document_repo),
+
 ):
+    required_docs = [
+    DocumentTypeEnum.TRADE_LICENCE,
+    DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID
+    ]
+
+    is_valid = document_repo.has_required_documents(
+     organization_id=current_user_payload.get("organization_id"),
+     document_types=required_docs,
+     allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+     raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "One or more required documents (Trade License, Authorized Contact Person Company ID) "
+        "are missing or not approved.",
+        code="MISSING_DOCUMENTS",
+     )
     # Override shipper_id from current user organization
     ship_data = payload.model_dump()
     ship_data["shipper_id"] = current_user_payload.get("organization_id")
@@ -457,6 +483,7 @@ def request_ship_price(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_ship_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
+    ship_document_repo: ShipDocumentRepository = Depends(get_ship_document_repo),
 ):
     """
     Request price for a ship.
@@ -466,14 +493,34 @@ def request_ship_price(
       all related containers -> PRICE_REQUESTED
     """
 
+    # validate required docs
+    required_docs = [
+        ShipDocumentTypeEnum.BILL_OF_LADING,
+        ShipDocumentTypeEnum.PACKING_LIST,
+    ]
+
+    is_valid = ship_document_repo.has_required_documents(
+        ship_id=ship_id,
+        document_types=required_docs,
+        allowed_statuses=[DocumentStatusEnum.PENDING],
+    )
+
+    if not is_valid:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Bill of Lading and Packing List must be uploaded before requesting price.",
+            code="MISSING_SHIP_DOCUMENTS",
+        )
+
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
     if ship.status != ShipStatusEnum.CREATED:
-     raise CustomHTTPException(
-        status.HTTP_400_BAD_REQUEST,
-        f"Cannot request price for ship {ship_id} with status {ship.status.value}",
-        code="INVALID_SHIP_STATUS",
-     )
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot request price for ship {ship_id} with status {ship.status.value}",
+            code="INVALID_SHIP_STATUS",
+        )
+
     # 2. Get all active containers
     ship_containers = [c for c in ship.containers if not c.deleted]
 
@@ -502,9 +549,6 @@ def request_ship_price(
         success_message=f"Ship {ship_id} price requested successfully",
         result=None,
     )
-
-
-
 
 
 @router.post("/ship/{ship_id}/accept-ship", response_model=GenericCUDResponse)
