@@ -12,15 +12,22 @@ from pydantic import (
 )
 
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
+from src.domain.regex.regex import PASSWORD_REGEX
+
 
 # Login
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str = Field(..., min_length=6, max_length=8)
+    password: str = Field(
+        min_length=8,
+        max_length=128,
+        description="Strong password"
+    )
     role: UserTypeEnum
     captcha_id: str = Field(..., min_length=1)
     captcha_solution: str = Field(..., min_length=1)
+
 
     @field_validator("password")
     @classmethod
@@ -54,6 +61,11 @@ class ResetPassword(BaseModel):
     def validate_passwords(self):
         if self.current_password == self.new_password:
             raise ValueError("New password must be different from current password")
+        if not PASSWORD_REGEX.match(self.new_password):
+            raise ValueError(
+                "New password must contain at least one uppercase letter, "
+                "one lowercase letter, one digit, and one special character"
+            )
         return self
 
 
@@ -71,6 +83,20 @@ class ResetPasswordWithCode(BaseModel):
         if not v.strip():
             raise ValueError("Reset code cannot be empty")
         return v
+
+    @field_validator("new_password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if " " in value:
+            raise ValueError("Password must not contain spaces")
+
+        if not PASSWORD_REGEX.match(value):
+            raise ValueError(
+                "Password must contain at least one uppercase letter, "
+                "one lowercase letter, one digit, and one special character"
+            )
+
+        return value
 
 # Authenticated User
 class UserMeResponse(BaseModel):

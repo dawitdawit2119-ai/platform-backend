@@ -12,14 +12,16 @@ from pydantic import (
 )
 
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
+from src.domain.regex.regex import PASSWORD_REGEX, USERNAME_REGEX, RESERVED_USERNAMES, E164_PHONE_REGEX
+
 
 #registration
 
 class UserRegisterBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    username: str = Field(..., min_length=3, max_length=255)
-    password: str = Field(..., min_length=6, max_length=8)
+    username: str = Field(..., min_length=3, max_length=30, description="Unique username")
+    password: str = Field(..., min_length=8)
     email: EmailStr
 
     phone: Optional[str] = Field(default=None, min_length=7, max_length=20)
@@ -33,27 +35,28 @@ class UserRegisterBase(BaseModel):
 
     # validators
 
-
-    @field_validator("username")
+    @field_validator("phone")
     @classmethod
-    def username_not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Username cannot be empty")
-        return v
+    def validate_phone(cls, value: str) -> str:
+        value = value.replace(" ", "").replace("-", "")
+        if not E164_PHONE_REGEX.match(value):
+            raise ValueError(
+                "Invalid phone number. Must be in E.164 format like +2519XXXXXXXX"
+            )
+        return value
 
     @field_validator("password")
     @classmethod
-    def password_not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Password cannot be empty")
-        return v
+    def validate_password(cls, value: str) -> str:
+        if " " in value:
+            raise ValueError("Password must not contain spaces")
 
-    @field_validator("phone")
-    @classmethod
-    def phone_not_blank(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None and not v.strip():
-            raise ValueError("Phone number cannot be empty")
-        return v
+        if not PASSWORD_REGEX.match(value):
+            raise ValueError(
+                "Password must contain at least one uppercase letter, "
+                "one lowercase letter, one digit, and one special character"
+            )
+        return value
 
     @field_validator("organization_id")
     @classmethod
@@ -74,6 +77,28 @@ class UserRegisterBase(BaseModel):
                 )
 
         return v
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        value = value.lower()
+
+        if " " in value:
+            raise ValueError("Username must not contain spaces")
+
+        if not USERNAME_REGEX.match(value):
+            raise ValueError(
+                "Username must start with a letter and contain only "
+                "lowercase letters, numbers, '.', or '_'"
+            )
+
+        if ".." in value or "__" in value or "._" in value or "_." in value:
+            raise ValueError("Username contains invalid character sequence")
+
+        if value in RESERVED_USERNAMES:
+            raise ValueError("This username is reserved")
+
+        return value
 
 
 class UserRegisterResponse(BaseModel):

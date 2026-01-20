@@ -10,6 +10,8 @@ from pydantic import (
 
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.driver import DriverStatusEnum
+from src.domain.regex.regex import E164_PHONE_REGEX
+
 
 # Create
 
@@ -31,11 +33,15 @@ class DriverCreate(BaseModel):
 
     @field_validator("phone_number")
     @classmethod
-    def validate_phone(cls, v: str) -> str:
-        if not v.strip():
+    def validate_phone(cls, value: str) -> str:
+        value = value.replace(" ", "").replace("-", "")
+        if not value:
             raise ValueError("phone_number cannot be empty")
-        return v
-
+        if not E164_PHONE_REGEX.match(value):
+            raise ValueError(
+                "Invalid phone number. Must be in E.164 format like +2519XXXXXXXX"
+            )
+        return value
 
 # Update
 
