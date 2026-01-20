@@ -515,6 +515,60 @@ async def upload_ship_item_document(
 ):
     ship_item = repo_ship_item.get(ship_item_id)
     file_ext = validate_extension_from_filename(file.filename)
+    
+    # Validate shipment has started
+    from src.domain.enums.ship import ShipStatusEnum
+    from src.domain.enums.container import ContainerStatusEnum
+    from src.repositories.ship_repository import ShipRepository
+    from src.repositories.container_repository import ContainerRepository
+    
+    ship_repo = ShipRepository(db=repo_ship_item.db)
+    ship = ship_repo.get(ship_item.ship_id)
+    
+    # Shipment must be in progress or completed
+    if ship.status not in [
+        ShipStatusEnum.READY_FOR_PICKUP,
+        ShipStatusEnum.IN_TRANSIT, 
+        ShipStatusEnum.DELIVERED,
+        ShipStatusEnum.COMPLETED
+    ]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Document upload is only allowed after shipment has started"
+        )
+    
+    # Validate container and document type rules
+    if container_id:
+        container_repo = ContainerRepository(db=repo_ship_item.db)
+        container = container_repo.get(container_id)
+        
+        # Verify container belongs to this ship item
+        from src.models.models import ShipItemContainer
+        from sqlalchemy import select
+        stmt = select(ShipItemContainer).where(
+            ShipItemContainer.ship_item_id == ship_item_id,
+            ShipItemContainer.container_id == container_id
+        )
+        container_link = repo_ship_item.db.scalar(stmt)
+        
+        if not container_link:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Container does not belong to this ship item"
+            )
+        
+        # Interchange documents only allowed for returning containers
+        if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT:
+            if container.status not in [
+                ContainerStatusEnum.IN_TRANSIT,
+                ContainerStatusEnum.DELIVERED,
+                ContainerStatusEnum.COMPLETED
+            ]:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Container return receipt only allowed for containers in transit or delivered"
+                )
+    
     # Create Document record
     document = {
         "document_type": document_type,
@@ -534,11 +588,18 @@ async def upload_ship_item_document(
 )
 async def list_ship_item_documents(
     ship_item_id: int,
+    container_id: Optional[int] = Query(None, description="Filter by container ID"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
 ):
     ship_item: ShipItem = repo_ship_item.get(ship_item_id)
-    return list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+    
+    # Filter by container if specified
+    if container_id is not None:
+        documents = [doc for doc in documents if doc.container_id == container_id]
+    
+    return documents
 
 
 
