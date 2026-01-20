@@ -3,7 +3,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
-from src.domain.enums.container import ContainerSizeEnum
+from src.domain.enums.container import ContainerSizeEnum, ContainerWeightUnitEnum
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.api.schemas.generic import PaginatedResponse
@@ -14,6 +14,7 @@ class PriceQuoteCreate(BaseModel):
     destination: LocationEnum
     gross_weight_min: int
     gross_weight_max: int
+    gross_weight_unit: ContainerWeightUnitEnum
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
@@ -42,6 +43,7 @@ class PriceQuoteResponse(BaseModel):
     destination: LocationEnum
     gross_weight_min: int
     gross_weight_max: int
+    gross_weight_unit: ContainerWeightUnitEnum
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None

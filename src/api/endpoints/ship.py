@@ -122,9 +122,10 @@ def list_ships(
 
     repo: ShipRepository = Depends(get_ship_repo),
 ):
+
     filters = {
-        "origin": origin.value if origin else None,
-        "destination": destination.value if destination else None,
+        "origin": origin.name if origin else None,
+        "destination": destination.name if destination else None,
         "status": status.value if status else None,
     }
 
@@ -154,8 +155,8 @@ def list_ships_for_cs(
     repo: ShipRepository = Depends(get_user_aware_ship_repo),
 ):
     filters = {
-        "origin": origin.value if origin else None,
-        "destination": destination.value if destination else None,
+        "origin": origin.name if origin else None,
+        "destination": destination.name if destination else None,
         "status": status.value if status else None,
     }
 
