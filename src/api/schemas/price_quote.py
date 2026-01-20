@@ -1,4 +1,5 @@
-from pydantic import BaseModel, EmailStr, Field
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
@@ -17,7 +18,7 @@ class PriceQuoteCreate(BaseModel):
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: float
+    amount: Decimal
     currency: Optional[str] = Field(None, max_length= 3)
 
 
@@ -29,12 +30,14 @@ class PriceQuoteUpdate(BaseModel):
     truck_type: Optional[TruckTypeEnum] = None
     container_size: Optional[ContainerSizeEnum] = None
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: Optional[float] = None
+    amount: Optional[Decimal] = None
     currency: Optional[str] = Field(None, max_length=3)
     status: Optional[PriceQuoteStatusEnum] = None
 
 
 class PriceQuoteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     origin: LocationEnum
     destination: LocationEnum
@@ -44,16 +47,12 @@ class PriceQuoteResponse(BaseModel):
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: float
+    amount: Decimal
     currency: str
     valid_from: Optional[datetime] = None
     valid_to: Optional[datetime] = None
     status: PriceQuoteStatusEnum
     organization_id: int
-
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class PriceQuotePaginatedResponse(PaginatedResponse):
@@ -79,7 +78,7 @@ class OrganizationPriceQoute(BaseModel):
 #     truck_type: TruckTypeEnum
 #     container_size: ContainerSizeEnum
 #     axle_type: Optional[TruckAxleTypeEnum] = None
-#     amount: float
+#     amount: Decimal
 #     currency: str
 #     valid_from: Optional[datetime] = None
 #     valid_to: Optional[datetime] = None

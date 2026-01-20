@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
 from datetime import datetime
@@ -64,6 +65,8 @@ class ShipUpdate(BaseModel):
 
 # Response schema
 class ShipResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     shipper_id: int
     origin: LocationEnum
@@ -75,9 +78,6 @@ class ShipResponse(BaseModel):
     shipment_details: Optional[ShipmentDetails]
     status: ShipStatusEnum
 
-    model_config = {
-        "from_attributes": True
-    }
 
 # Paginated response
 class ShipPaginatedResponse(PaginatedResponse):
@@ -90,7 +90,7 @@ class ShipItemSchema(BaseModel):
     
     id: int
     status: ShipItemStatusEnum
-    computed_price: float
+    computed_price: Decimal
     currency: str
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
@@ -215,7 +215,7 @@ class ContainerResponse(BaseModel):
 class ShipItemResponse(BaseModel):
     id: int
     transporter_id: int
-    computed_price: float
+    computed_price: Decimal
     currency: str
     status: ShipItemStatusEnum
 

@@ -1,4 +1,5 @@
-from pydantic import BaseModel, Field
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, Field
 from datetime import datetime
 from typing import List, Optional, Dict
 from src.api.schemas.container import ContainerResponse
@@ -7,6 +8,8 @@ from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.document import DocumentStatusEnum
 
 class ShipItemDocumentResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_item_id: int
     ship_id: int
@@ -17,9 +20,6 @@ class ShipItemDocumentResponse(BaseModel):
     expired_at: Optional[datetime] = None
     rejection_reason: Optional[str] = None
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 
@@ -27,17 +27,19 @@ class ShipItemCreate(BaseModel):
     ship_id: int
     transporter_id: int
     container_ids:List[int]
-    computed_price: float = Field(..., ge=0)
+    computed_price: Decimal = Field(..., ge=0)
 
 
 
 class ShipItemUpdate(BaseModel):
     transporter_id: Optional[int] = None
     container_ids: Optional[List[int]] = None
-    computed_price: Optional[float] = Field(None, ge=0)
+    computed_price: Optional[Decimal] = Field(None, ge=0)
 
 
 class ShipItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_id: int
     truck_id: Optional[int] = None
@@ -45,8 +47,10 @@ class ShipItemResponse(BaseModel):
     transporter_id: int
     transporter_name: Optional[str] = None
     containers: List[ContainerResponse] = []
-    computed_price: float
+
+    computed_price: Decimal
     currency: str
+
     deleted: bool
     created_at: datetime
     updated_at: datetime
@@ -56,9 +60,6 @@ class ShipItemResponse(BaseModel):
     pickup_date: Optional[datetime] = None
     delivery_date: Optional[datetime] = None
 
-    model_config = {
-        "from_attributes": True
-    }
 
 class ShipItemPaginatedResponse(PaginatedResponse):
     items: List[ShipItemResponse]
@@ -70,27 +71,26 @@ class ShipItemAssignTruckResponse(BaseModel):
 
 
 class TransporterShipItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_id: int
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
     containers: List[ContainerResponse] = []
-    computed_price: float
+    computed_price: Decimal
     currency: str
     deleted: bool
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class TransporterGroupedResponse(BaseModel):
     transporter_id: int
     ship_items: List[TransporterShipItem] = []
-    total_price: float
+    total_price: Decimal
     total_containers: int
     currency: str
     # Ship-level information (same for all items in this group)

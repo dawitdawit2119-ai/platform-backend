@@ -1,6 +1,6 @@
 from decimal import Decimal
 from typing import Optional
-from pydantic import UUID4, BaseModel, computed_field, condecimal
+from pydantic import UUID4, BaseModel, ConfigDict, computed_field, condecimal
 
 from src.domain.enums.payment import PaymentMethodEnum, PaymentTypeEnum
 
@@ -8,6 +8,9 @@ from src.domain.enums.payment import PaymentMethodEnum, PaymentTypeEnum
 
 
 class PaymentResponse(BaseModel):
+
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     payment_id: UUID4
     payment_type: PaymentTypeEnum
@@ -19,9 +22,6 @@ class PaymentResponse(BaseModel):
 
      # Extra fields for string representation
 
-
-    class Config:
-        orm_mode = True
 
     @computed_field
     @property

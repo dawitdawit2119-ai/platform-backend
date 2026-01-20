@@ -161,7 +161,7 @@ def list_priced_ship_items_for_shipper(
         
         # Add ship item to group (without ship-level data)
         transporter_groups[transporter_id]["ship_items"].append(TransporterShipItem.model_validate(item))
-        transporter_groups[transporter_id]["total_price"] += float(item.computed_price)
+        transporter_groups[transporter_id]["total_price"] += item.computed_price
         transporter_groups[transporter_id]["total_containers"] += len(item.containers)
     
     # Convert to response format

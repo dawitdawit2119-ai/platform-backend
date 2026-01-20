@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 from src.domain.enums.container import (
     ContainerSizeEnum,
@@ -57,6 +57,8 @@ class ContainerUpdate(BaseModel):
 
 
 class ContainerResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     container_number: str
     container_size: ContainerSizeEnum
@@ -74,10 +76,6 @@ class ContainerResponse(BaseModel):
     is_returning: bool
     status: ContainerStatusEnum
     ship_id:Optional[int] = None
-
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class ContainerPaginatedResponse(PaginatedResponse):
