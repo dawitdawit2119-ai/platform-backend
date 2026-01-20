@@ -202,6 +202,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item_document"
     ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
     ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    container_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("container.id"), nullable=True)
     document_type: Mapped[ShipItemDocumentTypeEnum] = mapped_column(
         SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50),
         nullable=False
@@ -218,6 +219,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
 
     ship_item = relationship("ShipItem", back_populates="ship_item_documents")
     ship = relationship("Ship", back_populates="ship_item_documents")
+    container = relationship("Container", foreign_keys=[container_id])
 
 
 class LocationLog(Base, AuditMixin, TenantMixin):
