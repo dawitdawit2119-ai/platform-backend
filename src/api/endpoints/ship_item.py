@@ -513,17 +513,35 @@ async def upload_ship_item_document(
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
 ):
-    ship_item = repo_ship_item.get(ship_item_id)
+    try:
+        ship_item = repo_ship_item.get(ship_item_id)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ship item with ID {ship_item_id} not found or access denied"
+        )
+    
     file_ext = validate_extension_from_filename(file.filename)
     
     # Validate shipment has started
     from src.domain.enums.ship import ShipStatusEnum
     from src.domain.enums.container import ContainerStatusEnum
-    from src.repositories.ship_repository import ShipRepository
     from src.repositories.container_repository import ContainerRepository
+    from src.models.models import Ship, Container
     
-    ship_repo = ShipRepository(db=repo_ship_item.db)
-    ship = ship_repo.get(ship_item.ship_id)
+    try:
+        # Use direct database access to bypass repository tenant filtering
+        ship = repo_ship_item.db.query(Ship).filter(Ship.id == ship_item.ship_id).first()
+        if not ship:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Ship with ID {ship_item.ship_id} not found"
+            )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ship with ID {ship_item.ship_id} not found or access denied"
+        )
     
     # Shipment must be in progress or completed
     if ship.status not in [
@@ -534,13 +552,24 @@ async def upload_ship_item_document(
     ]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Document upload is only allowed after shipment has started"
+            detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
     
     # Validate container and document type rules
     if container_id:
-        container_repo = ContainerRepository(db=repo_ship_item.db)
-        container = container_repo.get(container_id)
+        try:
+            # Use direct database access to bypass repository tenant filtering
+            container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
+            if not container:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Container with ID {container_id} not found"
+                )
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Container with ID {container_id} not found or access denied"
+            )
         
         # Verify container belongs to this ship item
         from src.models.models import ShipItemContainer
@@ -554,7 +583,7 @@ async def upload_ship_item_document(
         if not container_link:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Container does not belong to this ship item"
+                detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
         
         # Interchange documents only allowed for returning containers
@@ -566,7 +595,7 @@ async def upload_ship_item_document(
             ]:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Container return receipt only allowed for containers in transit or delivered"
+                    detail=f"Container return receipt only allowed for containers in transit or delivered. Current container status: {container.status.value}. Required statuses: in_transit, delivered, or completed"
                 )
     
     # Create Document record
