@@ -44,7 +44,7 @@ class TestShipDocument:
         
         ship_data = {
             "origin": LocationEnum.ADDIS_ABABA.value,
-            "destination": LocationEnum.DJIBOUTI_PORT.value,
+            "destination": LocationEnum.DJIBOUTI.value,
             "pickup_date": pickup_date.isoformat(),
             "delivery_date": delivery_date.isoformat(),
             "pickup_facility": {

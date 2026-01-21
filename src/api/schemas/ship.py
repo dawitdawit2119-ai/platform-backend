@@ -21,12 +21,12 @@ class FacilityDetails(BaseModel):
     contact_email: Optional[EmailStr] = None
 
 class FacilityDetailsResponse(BaseModel):
-    country: Optional[str]
-    region: Optional[str]
-    name: Optional[str]
-    address: Optional[str]
-    contact_name: Optional[str]
-    contact_phone_number: Optional[str]
+    country: Optional[str] = None
+    region: Optional[str] = None
+    name: Optional[str] = None
+    address: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_phone_number: Optional[str] = None
     contact_email: Optional[EmailStr] = None
 
 # JSONB restricted schema for shipment details
@@ -36,7 +36,7 @@ class ShipmentDetails(BaseModel):
     delivery_number: Optional[str] = Field(None, max_length=10)
 
 class ShipmentDetailsResponse(BaseModel):
-    bill_of_lading_number: Optional[str] = Field(..., max_length=100)
+    bill_of_lading_number: Optional[str] = Field(None, max_length=100)
     pickup_number: Optional[str] = Field(None, max_length=10)
     delivery_number: Optional[str] = Field(None, max_length=10)
 
@@ -110,6 +110,7 @@ class ShipTransporterResponse(BaseModel):
     shipment_details: Optional[ShipmentDetailsResponse]
     status: ShipStatusEnum
     ship_items: List[ShipItemSchema] = []
+    containers: List[ContainerResponse] = []
 
 
 
@@ -231,25 +232,6 @@ class ShipItemResponse(BaseModel):
 # Ship
 # =========================
 
-class ShipTransporterResponse(BaseModel):
-    id: int
-    shipper_id: int
-    origin: LocationEnum
-    destination: LocationEnum
-    pickup_date: datetime
-    delivery_date: datetime
-
-    pickup_facility: Optional[FacilityDetailsResponse]
-    delivery_facility: Optional[FacilityDetailsResponse]
-    shipment_details: Optional[ShipmentDetailsResponse]
-
-    status: ShipStatusEnum
-
-    ship_items: List[ShipItemResponse] = []
-    containers: List[ContainerResponse] = []
-
-    class Config:
-        from_attributes = True
 
 
 ##

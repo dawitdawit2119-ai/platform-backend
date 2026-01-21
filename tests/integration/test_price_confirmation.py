@@ -80,7 +80,7 @@ def transporter_org(shipper_caller, authenticated_shipper):
 def test_ship(shipper_caller, authenticated_shipper, transporter_org):
     payload = {
         "origin": LocationEnum.ADDIS_ABABA.value,
-        "destination": LocationEnum.DJIBOUTI_PORT.value,
+        "destination": LocationEnum.DJIBOUTI.value,
         "pickup_date": (datetime.now() + timedelta(days=2)).isoformat(),
         "delivery_date": (datetime.now() + timedelta(days=5)).isoformat(),
         "status": ShipStatusEnum.CREATED.value,
