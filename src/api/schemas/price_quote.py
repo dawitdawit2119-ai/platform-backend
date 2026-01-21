@@ -43,7 +43,7 @@ class PriceQuoteResponse(BaseModel):
     destination: LocationEnum
     gross_weight_min: int
     gross_weight_max: int
-    gross_weight_unit: ContainerWeightUnitEnum
+    gross_weight_unit: Optional[ContainerWeightUnitEnum] = None
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
@@ -66,7 +66,7 @@ class OrganizationPriceQoute(BaseModel):
     name: str
     email: EmailStr
     phone: str
-    amount: int
+    amount: Decimal
 
 
 # class PriceQuoteSchema(BaseModel):
