@@ -502,7 +502,7 @@ def request_ship_price(
     is_valid = ship_document_repo.has_required_documents(
         ship_id=ship_id,
         document_types=required_docs,
-        allowed_statuses=[DocumentStatusEnum.PENDING],
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
     )
 
     if not is_valid:

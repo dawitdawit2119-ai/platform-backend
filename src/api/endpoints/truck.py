@@ -11,7 +11,7 @@ from src.api.schemas.truck import TruckCreate, TruckPaginatedResponse, TruckStat
 # from src.models.models import Truck
 from src.core.api_utils import build_filters
 from src.core.file_utils import validate_extension_from_filename
-from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
+from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Document, Truck
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.document_repository import DocumentRepository
@@ -141,6 +141,8 @@ async def upload_document(
         "truck_id": id,
         "entity_type": DocumentEntityType.TRUCK,
         "file_ext":file_ext,
+        "status":DocumentStatusEnum.APPROVED
+
     }
     return repo_document.create(document)
 

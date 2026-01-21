@@ -435,7 +435,7 @@ def assign_truck(
         organization_id=organization_id,
         truck_id=truck_id,
         document_types=required_docs,
-        allowed_statuses=[DocumentStatusEnum.PENDING],
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
     )
 
     if not is_valid:
@@ -499,7 +499,7 @@ def assign_driver(
         organization_id=organization_id,
         driver_id=driver_id,
         document_types=required_docs,
-        allowed_statuses=[DocumentStatusEnum.PENDING],
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
     )
 
     if not is_valid:
@@ -567,7 +567,7 @@ async def upload_ship_item_document(
         "ship_id": ship_item.ship_id,
         "ship_item_id": ship_item_id,
         "file_ext": file_ext,
-
+        "status":DocumentStatusEnum.APPROVED
     }
     return repo_document.create(document)
 
