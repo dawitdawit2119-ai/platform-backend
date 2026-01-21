@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import List, Optional
+from typing import List, Optional, Dict
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
 
@@ -18,21 +18,12 @@ class ShipItemDocumentResponse(BaseModel):
     ship_item_id: int
     ship_id: int
     document_type: ShipItemDocumentTypeEnum
-
-    file_path: str = Field(..., min_length=1)
-    file_ext: str = Field(..., min_length=1, max_length=10)
-
+    file_path: str
+    file_ext: str
     status: DocumentStatusEnum
-
     expired_at: Optional[datetime] = None
-    rejection_reason: Optional[str] = Field(None, max_length=500)
+    rejection_reason: Optional[str] = None
 
-    @field_validator("file_path", "file_ext")
-    @classmethod
-    def not_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Field cannot be empty")
-        return v.lower()
 
 # Create
 
@@ -76,19 +67,23 @@ class ShipItemResponse(BaseModel):
 
     id: int
     ship_id: int
-
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
-
+    transporter_name: Optional[str] = None
     containers: List[ContainerResponse] = []
 
-    computed_price: float = Field(..., ge=0)
-    currency: str = Field(..., min_length=1, max_length=10)
+    computed_price: float
+    currency: str
 
     deleted: bool
     created_at: datetime
     updated_at: datetime
+    # Ship-level information (same for all items in this ship)
+    origin: Optional[str] = None
+    destination: Optional[str] = None
+    pickup_date: Optional[datetime] = None
+    delivery_date: Optional[datetime] = None
 
 
 class ShipItemPaginatedResponse(PaginatedResponse):
@@ -98,4 +93,37 @@ class ShipItemPaginatedResponse(PaginatedResponse):
 
 class ShipItemAssignTruckResponse(BaseModel):
     status: bool
-    message: str = Field(..., min_length=1)
+    message: str
+
+
+class TransporterShipItem(BaseModel):
+    id: int
+    ship_id: int
+    truck_id: Optional[int] = None
+    driver_id: Optional[int] = None
+    transporter_id: int
+    containers: List[ContainerResponse] = []
+    computed_price: float
+    currency: str
+    deleted: bool
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {
+        "from_attributes": True
+    }
+
+
+class TransporterGroupedResponse(BaseModel):
+    transporter_id: int
+    ship_items: List[TransporterShipItem] = []
+    total_price: float
+    total_containers: int
+    currency: str
+    # Ship-level information (same for all items in this group)
+    pickup_date: Optional[datetime] = None
+    delivery_date: Optional[datetime] = None
+
+
+class PricedShipItemsAggregatedResponse(PaginatedResponse):
+    items: List[TransporterGroupedResponse]

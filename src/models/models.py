@@ -1,7 +1,8 @@
 from datetime import datetime, date
+from decimal import Decimal
 import uuid
 from typing import Optional
-from sqlalchemy import JSON, Numeric, String
+from sqlalchemy import JSON, UUID, Numeric, String
 from src.core.db.session import Base
 from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -20,7 +21,7 @@ from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import  LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum,ShipItemStatusEnum
-
+from src.domain.enums.payment import PaymentTypeEnum,PaymentMethodEnum
 
 class AuditMixin:
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -134,6 +135,8 @@ class Ship(Base, AuditMixin, TenantMixin):
     ship_documents = relationship("ShipDocument", back_populates="ship")
     containers = relationship("Container", back_populates="ship")
     ship_item_documents = relationship("ShipItemDocument",back_populates="ship")
+    payment_ships = relationship("PaymentShip", back_populates="ship")
+
 
 
 class ShipItem(Base, AuditMixin, TenantMixin):
@@ -148,7 +151,8 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     transporter = relationship("Organization", foreign_keys=[transporter_id])
     ship_item_documents = relationship("ShipItemDocument", back_populates="ship_item")
     location_logs = relationship("LocationLog", back_populates="ship_item")
-    payments = relationship("Payment", back_populates="ship_item")
+    payment_id: Mapped[Optional[int]] = mapped_column(Integer,ForeignKey("payment.id"),nullable=True)
+    payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
     computed_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
@@ -222,11 +226,42 @@ class LocationLog(Base, AuditMixin, TenantMixin):
     ship_item = relationship("ShipItem", back_populates="location_logs")
 
 
+
 class Payment(Base, AuditMixin, TenantMixin):
     __tablename__ = "payment"
-    ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
-    ship_item = relationship("ShipItem", back_populates="payments")
+    payment_id: Mapped[UUID] = mapped_column(
+        UUID(as_uuid=True),
+        default=uuid.uuid4,
+        unique=True,
+        nullable=False
+    )
+    payment_type: Mapped[PaymentTypeEnum] = mapped_column(
+        SAEnum(PaymentTypeEnum, native_enum=False, length=50),
+        nullable=False,
+        default=PaymentTypeEnum.COMMISSION,
+    )
+    total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    vat: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    payment_method: Mapped[PaymentMethodEnum] = mapped_column(
+        SAEnum(PaymentMethodEnum, native_enum=False, length=50),
+        nullable=False,
+        default=PaymentMethodEnum.TELE_BIRR,
+    )
+    transaction_receipt: Mapped[Optional[str]] = mapped_column(String(2000))
+    paid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ship_items = relationship("ShipItem", back_populates="payment")
+    payment_ships = relationship("PaymentShip", back_populates="payment")
 
+
+
+class PaymentShip(Base, AuditMixin):
+    __tablename__ = "payment_ship"
+    payment_id: Mapped[int] = mapped_column(Integer,ForeignKey("payment.id"),nullable=False)
+    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"),nullable=False)
+    transporter_id: Mapped[int] = mapped_column(Integer,ForeignKey("organization.id"),nullable=False)
+    payment = relationship("Payment", back_populates="payment_ships")
+    ship = relationship("Ship", back_populates="payment_ships")
+    transporter = relationship("Organization")
 
 class Truck(Base, AuditMixin, TenantMixin):
     __tablename__ = "truck"
@@ -365,6 +400,11 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
     )
     gross_weight_min: Mapped[int] = mapped_column(Integer, nullable=False)
     gross_weight_max: Mapped[int] = mapped_column(Integer, nullable=False)
+    gross_weight_unit: Mapped[ContainerWeightUnitEnum] = mapped_column(
+        SAEnum(ContainerWeightUnitEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ContainerWeightUnitEnum.KG,
+    )
     truck_type: Mapped[TruckTypeEnum] = mapped_column(
         SAEnum(TruckTypeEnum, native_enum=False, length=50),
         nullable=False,

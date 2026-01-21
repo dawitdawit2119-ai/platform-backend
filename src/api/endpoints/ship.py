@@ -1,20 +1,31 @@
+from collections import defaultdict
+from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.payment import PaymentResponse
+from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.models.models import ShipItem, ShipItemContainer
+from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
+from src.models.models import ShipItem, ShipItemContainer
+from src.repositories.dependencies import (
+    get_repository,
+    get_tenant_aware_repository,
+    get_user_aware_repository,
+)
 from src.repositories.price_quote_repository import PriceQuoteRepository
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
-
+from src.repositories.payment_repository import PaymentRepository
+from src.repositories.payment_ship_repository import PaymentShipRepository
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
@@ -23,10 +34,13 @@ from src.api.schemas.ship import (
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
-
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
+get_payment_repo = get_tenant_aware_repository(PaymentRepository)
+get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
+
+
 # For cs routes
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
 get_quote_repo = get_repository(PriceQuoteRepository)
@@ -48,6 +62,54 @@ RESTRICTED_STATUSES = [
     ShipStatusEnum.COMPLETED
 ]
 
+COMMISSION_RATE = Decimal("0.03")
+VAT_RATE = Decimal("0.15")
+
+def generate_commission_payments_for_ship(
+    ship_id: int,
+    ship_item_repo,
+    payment_repo,
+    payment_ship_repo,
+):
+    ship_items = ship_item_repo.get_by_ship_id(ship_id)
+    if not ship_items:
+        return
+
+    unpaid_items = [i for i in ship_items if i.payment_id is None]
+    if not unpaid_items:
+        return
+
+    items_by_transporter = defaultdict(list)
+    for item in unpaid_items:
+        items_by_transporter[item.transporter_id].append(item)
+
+    for transporter_id, items in items_by_transporter.items():
+        commission = sum(
+            Decimal(item.computed_price) * COMMISSION_RATE
+            for item in items
+        )
+
+        vat = commission * VAT_RATE
+        total = commission + vat
+
+        payment = payment_repo.create({
+            "total": total,
+            "vat": vat,
+        })
+
+        for item in items:
+            ship_item_repo.update(
+                item.id,
+                {"payment_id": payment.id}
+            )
+
+        payment_ship_repo.create({
+            "payment_id": payment.id,
+            "ship_id": ship_id,
+            "transporter_id": transporter_id,
+        })
+
+
 
 @router.get("/", response_model=ShipPaginatedResponse)
 def list_ships(
@@ -60,9 +122,10 @@ def list_ships(
 
     repo: ShipRepository = Depends(get_ship_repo),
 ):
+
     filters = {
-        "origin": origin.value if origin else None,
-        "destination": destination.value if destination else None,
+        "origin": origin.name if origin else None,
+        "destination": destination.name if destination else None,
         "status": status.value if status else None,
     }
 
@@ -92,8 +155,8 @@ def list_ships_for_cs(
     repo: ShipRepository = Depends(get_user_aware_ship_repo),
 ):
     filters = {
-        "origin": origin.value if origin else None,
-        "destination": destination.value if destination else None,
+        "origin": origin.name if origin else None,
+        "destination": destination.name if destination else None,
         "status": status.value if status else None,
     }
 
@@ -257,6 +320,27 @@ def get_ship_by_transporter(
     return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
 
 
+@cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
+def get_price_qoute_for_ship(
+    id: int,
+    container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+    quote_repo: PriceQuoteRepository = Depends(get_quote_repo),
+):
+    ship: Ship = ship_repo.get(id)
+    containers: List[Container] = container_repo.get_container_by_ship_id(ship_id=id)
+    weight_list: List[float] = container_repo.process_mixed_containers(containers_list=containers)
+
+
+    return quote_repo.find_price_quotes_grouped_by_organization(
+        origin=ship.origin,
+        destination=ship.destination,
+        gross_weights=weight_list,
+        container_size=len(containers)
+    )
+
+
+
 
 @cs_router.get("/ship/{shipment_id}/suggested", response_model=TransporterSuggestionResponse)
 def suggested_transporters(
@@ -312,12 +396,6 @@ def confirm_ship_price(
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
     container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
 ):
-    """
-    Confirm the price for a ship and update its status to PRICED.
-    CS-only action.
-    Rule: All containers of the ship must be assigned to ShipItems.
-    """
-
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
     if ship.status != ShipStatusEnum.PRICE_REQUESTED:
@@ -437,16 +515,9 @@ def accept_ship(
     ship_item_repo: ShipItemRepository = Depends(get_ship_item),
     ship_item_container_repo: ShipItemContainerRepository = Depends(get_user_aware_ship_itm_container_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
+    payment_repo:PaymentRepository = Depends(get_payment_repo),
+    payment_ship_repo:PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
-    """
-    Shipper accepts a ship by selecting ship items.
-
-    Rules:
-    - Ship status must be PRICED
-    - Only selected ship items remain linked
-    - Non-selected ship items are HARD DELETED
-    - Ship status updated to ACCEPTED_BY_SHIPPER
-    """
 
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
@@ -499,6 +570,10 @@ def accept_ship(
 
     # 7. Update ship status
     ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
+
+    # 8. Generate commission payments for transporters
+    generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo,payment_ship_repo)
+
     return GenericCUDResponse(
         status=True,
         success_message=f"Ship {ship_id} accepted successfully by shipper.",
@@ -509,3 +584,19 @@ def accept_ship(
 
 # Include ship document endpoints
 router.include_router(ship_document.router, prefix="/{ship_id}/documents")
+
+@transporter_router.get(
+    "/{ship_id}/payment",
+    response_model=List[PaymentResponse]
+)
+def get_payment_for_ship(
+    ship_id: int,
+    transporter_id: int = Depends(get_current_user_tenant),
+    payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
+):
+    return payment_ship_repo.get_payments_by_ship_and_transporter(
+        ship_id=ship_id,
+        transporter_id=transporter_id,
+    )
+
+
