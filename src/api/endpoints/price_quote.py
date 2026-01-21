@@ -6,6 +6,7 @@ from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.truck import TruckAxleTypeEnum, TruckTypeEnum
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.price_quote_repository import PriceQuoteRepository
+from src.repositories.document_repository import DocumentRepository
 from src.core.security.dependencies import get_current_user, transporter_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.price_quote import (
@@ -15,9 +16,12 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.core.api_utils import build_filters
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import LocationEnum
+from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 
 router = APIRouter(dependencies=[Depends(transporter_only)])
 get_quote_repo = get_tenant_aware_repository(PriceQuoteRepository)
+get_document_repo = get_tenant_aware_repository(DocumentRepository)
+
 
 @router.get("/", response_model=PriceQuotePaginatedResponse)
 def list_quotes(
@@ -75,9 +79,30 @@ def get_quote(
 def create_quote(
     payload: PriceQuoteCreate,
     repo: PriceQuoteRepository = Depends(get_quote_repo),
-    current_user_payload: dict = Depends(get_current_user)
+    current_user_payload: dict = Depends(get_current_user),
+    document_repo: DocumentRepository = Depends(get_document_repo),
 ):
     org_id = current_user_payload.get("organization_id")
+    # Validate that all required documents exist before creating price quotes.
+    # If validation fails, quotes are not created and the transporter will not
+    # appear in the recommendation list, as recommendations are based on quotes.
+
+    required_docs = [
+    DocumentTypeEnum.TRADE_LICENCE
+    ]
+
+    is_valid = document_repo.has_required_documents(
+     organization_id=org_id,
+     document_types=required_docs,
+     allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+     raise CustomHTTPException(
+        status.HTTP_400_BAD_REQUEST,
+        "The required Trade License document is missing or has not been approved",
+        code="MISSING_DOCUMENTS",
+     )
 
     # ---- BUSINESS RULES  ----
     if payload.amount <= 0:

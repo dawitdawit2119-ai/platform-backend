@@ -1,8 +1,8 @@
-from sqlalchemy import select, and_
-from typing import Optional, List, Dict, Any
+from sqlalchemy import func, select, and_
+from typing import Optional, List, Dict, Any, Iterable
 from src.repositories.base_repository import BaseRepository
 from src.models.models import ShipDocument
-
+from src.domain.enums.document import DocumentStatusEnum,ShipDocumentTypeEnum
 
 class ShipDocumentRepository(BaseRepository[ShipDocument]):
     model = ShipDocument
@@ -96,3 +96,37 @@ class ShipDocumentRepository(BaseRepository[ShipDocument]):
 
         pages = (total + per_page - 1) // per_page if total else 0
         return items, total, page, per_page, pages
+
+
+
+    def has_required_documents(
+        self,
+        *,
+        ship_id: int,
+        document_types: Iterable[ShipDocumentTypeEnum],
+        allowed_statuses: Iterable[DocumentStatusEnum],
+    ) -> bool:
+        """
+        Check whether a ship has ALL required document types
+        with allowed statuses.
+
+        Returns:
+            True  -> all required ship documents exist
+            False -> one or more required ship documents are missing
+        """
+
+        stmt = (
+            select(func.count(func.distinct(ShipDocument.document_type)))
+            .where(
+                ShipDocument.ship_id == ship_id,
+                ShipDocument.document_type.in_(document_types),
+                ShipDocument.status.in_(allowed_statuses),
+                ShipDocument.deleted.is_(False),
+            )
+        )
+
+        def action() -> int:
+            return self.db.scalar(stmt) or 0
+
+        found_count = self._execute(action)
+        return found_count == len(set(document_types))

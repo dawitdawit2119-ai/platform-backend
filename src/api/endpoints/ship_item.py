@@ -6,6 +6,7 @@ from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
@@ -16,6 +17,8 @@ from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
 from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.repositories.truck_repository import TruckRepository
+from src.repositories.document_repository import DocumentRepository
+
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
 router = APIRouter()
@@ -27,6 +30,7 @@ get_user_aware_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 get_ship_repo = get_user_aware_repository(ShipRepository)
+get_document_repo = get_tenant_aware_repository(DocumentRepository)
 
 
 # restricted statuses
@@ -418,8 +422,29 @@ def assign_truck(
     truck_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository))
-):
+    truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository)),
+    document_repo: DocumentRepository = Depends(get_document_repo),
+): 
+
+    # validate docs
+    required_docs = [
+        DocumentTypeEnum.LIBRE
+    ]
+
+    is_valid = document_repo.has_required_documents(
+        organization_id=organization_id,
+        truck_id=truck_id,
+        document_types=required_docs,
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Truck Libre must be uploaded before assigning to ship item.",
+            code="MISSING_TRUCK_DOCUMENT",
+        )
+
     ship_item: ShipItem = repo.get(ship_item_id)
     if(ship_item.transporter_id != organization_id):
          raise CustomHTTPException(
@@ -460,8 +485,29 @@ def assign_driver(
     driver_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository))
+    driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository)),
+    document_repo: DocumentRepository = Depends(get_document_repo),
+
 ):
+    # validate docs
+    required_docs = [
+        DocumentTypeEnum.DRIVER_ID,
+        DocumentTypeEnum.DRIVER_LICENSE
+    ]
+
+    is_valid = document_repo.has_required_documents(
+        organization_id=organization_id,
+        driver_id=driver_id,
+        document_types=required_docs,
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Driver id and license must be uploaded before assigning to ship item.",
+            code="MISSING_DRIVER_DOCUMENTS",
+        )
     ship_item: ShipItem = repo.get(ship_item_id)
     if(ship_item.transporter_id != organization_id):
         raise CustomHTTPException(
@@ -646,6 +692,7 @@ async def upload_ship_item_document(
         "ship_id": ship_item.ship_id,
         "ship_item_id": ship_item_id,
         "file_ext": file_ext,
+        "status":DocumentStatusEnum.APPROVED
         "container_id": container_id,
 
     }
