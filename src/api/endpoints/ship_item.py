@@ -530,7 +530,6 @@ async def upload_ship_item_document(
     from src.models.models import Ship, Container
     
     try:
-        # Use direct database access to bypass repository tenant filtering
         ship = repo_ship_item.db.query(Ship).filter(Ship.id == ship_item.ship_id).first()
         if not ship:
             raise HTTPException(
@@ -556,7 +555,13 @@ async def upload_ship_item_document(
         )
     
     # Validate container and document type rules
-    if container_id:
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT:
+        if not container_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Container return receipt requires container_id parameter"
+            )
+        
         try:
             # Use direct database access to bypass repository tenant filtering
             container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
@@ -586,17 +591,53 @@ async def upload_ship_item_document(
                 detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
         
-        # Interchange documents only allowed for returning containers
-        if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT:
-            if container.status not in [
-                ContainerStatusEnum.IN_TRANSIT,
-                ContainerStatusEnum.DELIVERED,
-                ContainerStatusEnum.COMPLETED
-            ]:
+        # Check if container has return location info (JSON field)
+        if not container.return_location_info or not isinstance(container.return_location_info, dict):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Container return receipt only allowed for containers marked as returning"
+            )
+        
+        # Check container status
+        if container.status not in [
+            ContainerStatusEnum.IN_TRANSIT,
+            ContainerStatusEnum.DELIVERED,
+            ContainerStatusEnum.COMPLETED
+        ]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Container return receipt only allowed for containers in transit or delivered. Current container status: {container.status.value}. Required statuses: in_transit, delivered, or completed"
+            )
+    elif container_id:
+        # For other document types, still validate container belongs to ship item if container_id is provided
+        try:
+            # Use direct database access to bypass repository tenant filtering
+            container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
+            if not container:
                 raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"Container return receipt only allowed for containers in transit or delivered. Current container status: {container.status.value}. Required statuses: in_transit, delivered, or completed"
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Container with ID {container_id} not found"
                 )
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Container with ID {container_id} not found or access denied"
+            )
+        
+        # Verify container belongs to this ship item
+        from src.models.models import ShipItemContainer
+        from sqlalchemy import select
+        stmt = select(ShipItemContainer).where(
+            ShipItemContainer.ship_item_id == ship_item_id,
+            ShipItemContainer.container_id == container_id
+        )
+        container_link = repo_ship_item.db.scalar(stmt)
+        
+        if not container_link:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
+            )
     
     # Create Document record
     document = {
