@@ -1,4 +1,5 @@
-from pydantic import BaseModel, EmailStr, Field
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
 from typing import List, Optional
@@ -28,7 +29,7 @@ class PriceQuoteCreate(BaseModel):
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: float
+    amount: Decimal
     currency: Optional[str] = Field(None, max_length= 3)
 
     @field_validator("currency")
@@ -64,7 +65,7 @@ class PriceQuoteUpdate(BaseModel):
     truck_type: Optional[TruckTypeEnum] = None
     container_size: Optional[ContainerSizeEnum] = None
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: Optional[float] = None
+    amount: Optional[Decimal] = None
     currency: Optional[str] = Field(None, max_length=3)
     status: Optional[PriceQuoteStatusEnum] = None
 
@@ -110,16 +111,17 @@ class PriceQuoteResponse(BaseModel):
     destination: LocationEnum
     gross_weight_min: int
     gross_weight_max: int
-    gross_weight_unit: ContainerWeightUnitEnum
+    gross_weight_unit: Optional[ContainerWeightUnitEnum] = None
     truck_type: TruckTypeEnum
     container_size: ContainerSizeEnum
     axle_type: Optional[TruckAxleTypeEnum] = None
-    amount: float
+    amount: Decimal
     currency: str
     valid_from: Optional[datetime] = None
     valid_to: Optional[datetime] = None
     status: PriceQuoteStatusEnum
     organization_id: int
+
 
 class PriceQuotePaginatedResponse(PaginatedResponse):
     items: List[PriceQuoteResponse]
@@ -132,7 +134,7 @@ class OrganizationPriceQoute(BaseModel):
     name: str
     email: EmailStr
     phone: str
-    amount: int
+    amount: Decimal
 
 
 # class PriceQuoteSchema(BaseModel):
@@ -144,7 +146,7 @@ class OrganizationPriceQoute(BaseModel):
 #     truck_type: TruckTypeEnum
 #     container_size: ContainerSizeEnum
 #     axle_type: Optional[TruckAxleTypeEnum] = None
-#     amount: float
+#     amount: Decimal
 #     currency: str
 #     valid_from: Optional[datetime] = None
 #     valid_to: Optional[datetime] = None

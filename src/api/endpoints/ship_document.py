@@ -6,7 +6,7 @@ from src.api.schemas.ship_document import (
     ShipDocumentPaginatedResponse
 )
 from src.core.file_utils import validate_extension_from_filename
-from src.domain.enums.document import ShipDocumentTypeEnum
+from src.domain.enums.document import ShipDocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Ship, ShipDocument
 from src.repositories.ship_document_repository import ShipDocumentRepository
 from src.repositories.ship_repository import ShipRepository
@@ -43,6 +43,9 @@ async def create_ship_document(
         "file_path": str(await DocumentService.save_on_aws(file=file)),
         "ship_id": ship_id,
         "file_ext": file_ext,
+        "status":DocumentStatusEnum.APPROVED
+
+        
 
     }
     

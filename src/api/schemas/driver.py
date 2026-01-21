@@ -1,13 +1,5 @@
-from typing import Optional, List
-
-from pydantic import (
-    BaseModel,
-    EmailStr,
-    Field,
-    ConfigDict,
-    field_validator,
-)
-
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from typing import Optional,List
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.regex.regex import E164_PHONE_REGEX
@@ -18,10 +10,8 @@ from src.domain.regex.regex import E164_PHONE_REGEX
 class DriverCreate(BaseModel):
     first_name: str = Field(..., min_length=2, max_length=50)
     last_name: str = Field(..., min_length=2, max_length=50)
-
     phone_number: str = Field(..., min_length=9, max_length=15)
     email: EmailStr
-
     driver_license_number: str = Field(..., min_length=1, max_length=100)
 
     @field_validator("first_name", "last_name", "driver_license_number")
@@ -49,10 +39,8 @@ class DriverCreate(BaseModel):
 class DriverUpdate(BaseModel):
     first_name: Optional[str] = Field(None, min_length=2, max_length=50)
     last_name: Optional[str] = Field(None, min_length=2, max_length=50)
-
     phone_number: Optional[str] = Field(None, min_length=9, max_length=15)
     email: Optional[EmailStr] = None
-
     driver_license_number: Optional[str] = Field(None, min_length=1, max_length=100)
     status: Optional[DriverStatusEnum] = None
     assigend: Optional[bool] = None
@@ -82,7 +70,6 @@ class DriverResponse(BaseModel):
     phone_number: str
     email: EmailStr
     driver_license_number: str
-
     organization_id: int
     status: DriverStatusEnum
     assigend: bool = False

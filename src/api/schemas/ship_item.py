@@ -1,4 +1,6 @@
 from datetime import datetime
+from decimal import Decimal
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional, Dict
 
 from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
@@ -34,7 +36,7 @@ class ShipItemCreate(BaseModel):
 
     container_ids: List[int] = Field(..., min_length=1)
 
-    computed_price: float = Field(..., ge=0)
+    computed_price: Decimal = Field(..., ge=0)
 
     @field_validator("container_ids")
     @classmethod
@@ -48,7 +50,7 @@ class ShipItemCreate(BaseModel):
 class ShipItemUpdate(BaseModel):
     transporter_id: Optional[int] = Field(None, gt=0)
     container_ids: Optional[List[int]] = None
-    computed_price: Optional[float] = Field(None, ge=0)
+    computed_price: Optional[Decimal] = Field(None, ge=0)
 
     @field_validator("container_ids")
     @classmethod
@@ -73,7 +75,7 @@ class ShipItemResponse(BaseModel):
     transporter_name: Optional[str] = None
     containers: List[ContainerResponse] = []
 
-    computed_price: float
+    computed_price: Decimal
     currency: str
 
     deleted: bool
@@ -97,27 +99,26 @@ class ShipItemAssignTruckResponse(BaseModel):
 
 
 class TransporterShipItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     ship_id: int
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
     containers: List[ContainerResponse] = []
-    computed_price: float
+    computed_price: Decimal
     currency: str
     deleted: bool
     created_at: datetime
     updated_at: datetime
 
-    model_config = {
-        "from_attributes": True
-    }
 
 
 class TransporterGroupedResponse(BaseModel):
     transporter_id: int
     ship_items: List[TransporterShipItem] = []
-    total_price: float
+    total_price: Decimal
     total_containers: int
     currency: str
     # Ship-level information (same for all items in this group)

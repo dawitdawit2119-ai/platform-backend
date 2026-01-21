@@ -113,16 +113,14 @@ class ShipDocumentUpdate(BaseModel):
 
 # Response
 class ShipDocumentResponse(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(extra="allow", from_attributes=True)
 
     id: int
     ship_id: int
     document_type: ShipDocumentTypeEnum
     status: DocumentStatusEnum
-
     file_path: str
     file_ext: str
-
     expired_at: Optional[datetime]
     rejection_reason: Optional[str]
 

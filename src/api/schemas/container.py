@@ -1,3 +1,4 @@
+from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 
 from pydantic import (
@@ -12,7 +13,7 @@ from src.domain.enums.container import (
     ContainerSizeEnum,
     ContainerTypeEnum,
     ContainerWeightUnitEnum,
-    ContainerStatusEnum,
+    ContainerStatusEnum
 )
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
 from src.api.schemas.generic import PaginatedResponse
@@ -57,7 +58,6 @@ class ContainerCreate(BaseModel):
     container_number: str = Field(..., min_length=1, max_length=100)
     container_size: ContainerSizeEnum
     container_type: ContainerTypeEnum
-
     gross_weight: float = Field(..., gt=0)
     gross_weight_unit: ContainerWeightUnitEnum
     tare_weight: Optional[float] = Field(None, gt=0)
@@ -67,7 +67,6 @@ class ContainerCreate(BaseModel):
 
     sequencing_priority: Optional[int] = Field(None, ge=1, le=10)
     recommended_truck_type: Optional[TruckTypeEnum] = None
-
     is_returning: bool
 
     @field_validator("container_number")
@@ -99,7 +98,6 @@ class ContainerUpdate(BaseModel):
 
     sequencing_priority: Optional[int] = Field(None, ge=1, le=10)
     recommended_truck_type: Optional[TruckTypeEnum] = None
-
     is_returning: Optional[bool] = None
 
     @field_validator("container_number")
@@ -128,7 +126,6 @@ class ContainerResponse(BaseModel):
     container_number: str
     container_size: ContainerSizeEnum
     container_type: ContainerTypeEnum
-
     gross_weight: float
     gross_weight_unit: ContainerWeightUnitEnum
     tare_weight: Optional[float] = None
@@ -139,7 +136,6 @@ class ContainerResponse(BaseModel):
     sequencing_priority: Optional[int] = None
     recommended_truck_type: Optional[TruckTypeEnum] = None
     recommended_axle_type: Optional[TruckAxleTypeEnum] = None
-
     is_returning: bool
     status: ContainerStatusEnum
     ship_id: Optional[int] = None

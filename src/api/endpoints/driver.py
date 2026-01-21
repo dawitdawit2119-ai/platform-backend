@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.document import DocumentResponse
 from src.api.schemas.driver import DriverCreate, DriverPaginatedResponse, DriverResponse, DriverUpdate
-from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
+from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Document, Driver
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.document_repository import DocumentRepository
@@ -154,6 +154,8 @@ async def upload_document(
         "driver_id": id,
         "entity_type": DocumentEntityType.DRIVER,
         "file_ext": file_ext,          # store the extension
+        "status":DocumentStatusEnum.APPROVED
+
 
     }
     return repo_document.create(document)

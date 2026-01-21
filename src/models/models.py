@@ -154,7 +154,7 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     payment_id: Mapped[Optional[int]] = mapped_column(Integer,ForeignKey("payment.id"),nullable=True)
     payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
-    computed_price: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    computed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     status: Mapped[ShipItemStatusEnum] = mapped_column(
         SAEnum(ShipItemStatusEnum, native_enum=False, length=50),
@@ -202,6 +202,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item_document"
     ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
     ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    container_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("container.id"), nullable=True)
     document_type: Mapped[ShipItemDocumentTypeEnum] = mapped_column(
         SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50),
         nullable=False
@@ -218,6 +219,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
 
     ship_item = relationship("ShipItem", back_populates="ship_item_documents")
     ship = relationship("Ship", back_populates="ship_item_documents")
+    container = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
 
 
 class LocationLog(Base, AuditMixin, TenantMixin):
@@ -375,6 +377,7 @@ class Container(Base, AuditMixin, TenantMixin):
     )
     ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"), nullable=True)
     ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
+    ship_item_documents = relationship("ShipItemDocument", back_populates="container")
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"
@@ -417,7 +420,7 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
         SAEnum(TruckAxleTypeEnum, native_enum=False, length=50),
         nullable=True,
     )
-    amount: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)

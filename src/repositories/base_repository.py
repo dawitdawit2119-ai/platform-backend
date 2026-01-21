@@ -32,6 +32,7 @@ class BaseRepository(ABC, Generic[ModelType]):
         self.tenant_enabled = tenant_enabled
         self.db.info["current_user_id"] = current_user_id
         self.db.info["organization_id"] = organization_id
+        self._in_transaction = False
 
         # Optional: validate that model is set (helps catch errors early)
         if not getattr(self, "model", None):
@@ -69,8 +70,15 @@ class BaseRepository(ABC, Generic[ModelType]):
                 data["organization_id"] = self.organization_id
             obj = self.model(**data)
             self.db.add(obj)
-            self.db.commit()
-            self.db.refresh(obj)
+            
+            # Flush first to push to DB and assign PK
+            self.db.flush()      
+            self.db.refresh(obj)  
+
+            # Commit only if not in a transactional context
+            if not self._in_transaction:
+                self.db.commit()
+
             return obj
 
         return self._execute(action)
@@ -127,8 +135,12 @@ class BaseRepository(ABC, Generic[ModelType]):
                 if hasattr(obj, key):
                     setattr(obj, key, value)
 
-            self.db.commit()
+            self.db.flush()
             self.db.refresh(obj)
+
+            if not self._in_transaction:
+                self.db.commit()
+
             return obj
         return self._execute(action)
 
@@ -191,7 +203,10 @@ class BaseRepository(ABC, Generic[ModelType]):
 
             obj.deleted = True
 
-            self.db.commit()
+            self.db.flush()
+            if not self._in_transaction:
+                self.db.commit()
+
             return True
 
         return self._execute(action)
@@ -210,7 +225,9 @@ class BaseRepository(ABC, Generic[ModelType]):
 
             # Delete the object
             self.db.delete(obj)
-            self.db.commit()
+            self.db.flush()
+            if not self._in_transaction:
+                self.db.commit()
             return True
 
         return self._execute(action)
