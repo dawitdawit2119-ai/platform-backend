@@ -219,7 +219,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
 
     ship_item = relationship("ShipItem", back_populates="ship_item_documents")
     ship = relationship("Ship", back_populates="ship_item_documents")
-    container = relationship("Container", foreign_keys=[container_id])
+    container = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
 
 
 class LocationLog(Base, AuditMixin, TenantMixin):
@@ -377,6 +377,7 @@ class Container(Base, AuditMixin, TenantMixin):
     )
     ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"), nullable=True)
     ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
+    ship_item_documents = relationship("ShipItemDocument", back_populates="container")
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"

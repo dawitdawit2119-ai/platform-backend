@@ -9,7 +9,7 @@ class LocationEnum(Enum):
     HAWASSA = "Hawassa"
     SHASHEMENE = "Shashemene"
     DJIBOUTI = "Djibouti"
-    DEBRE_ZEIT="DEBRE_ZEIT"
+    DEBRE_ZEIT="debre_zeit"
     DJIBOUTI_PORT = "Djibouti Port"
 
 
