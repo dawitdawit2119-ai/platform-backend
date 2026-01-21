@@ -1,7 +1,7 @@
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
-from datetime import datetime
+from datetime import datetime, date
 from src.domain.enums.container import ContainerSizeEnum, ContainerStatusEnum, ContainerTypeEnum, ContainerWeightUnitEnum
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.location import LocationEnum
@@ -95,7 +95,31 @@ class ShipItemSchema(BaseModel):
     truck_id: Optional[int] = None
     driver_id: Optional[int] = None
     transporter_id: int
-        
+
+# =========================
+# Container
+# =========================
+
+class ContainerResponse(BaseModel):
+    id: int
+    container_number: str
+    container_size: ContainerSizeEnum
+    container_type: ContainerTypeEnum
+    gross_weight: float
+    gross_weight_unit: ContainerWeightUnitEnum
+    tare_weight: Optional[float]
+    container_details: Optional[dict]
+    return_location_info: Optional[dict]
+    sequencing_priority: Optional[int]
+    recommended_truck_type: Optional[TruckTypeEnum]
+    recommended_axle_type: Optional[TruckAxleTypeEnum]
+    is_returning: bool
+    status: ContainerStatusEnum
+
+    class Config:
+        from_attributes = True
+
+
 class ShipTransporterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     
@@ -138,14 +162,6 @@ class TransporterSuggestionResponse(PaginatedResponse):
 
 
 
-
-
-
-###
-from datetime import datetime, date
-from typing import Optional, List
-from pydantic import BaseModel
-
 # =========================
 # Truck
 # =========================
@@ -185,28 +201,7 @@ class DriverResponse(BaseModel):
         from_attributes = True
 
 
-# =========================
-# Container
-# =========================
 
-class ContainerResponse(BaseModel):
-    id: int
-    container_number: str
-    container_size: ContainerSizeEnum
-    container_type: ContainerTypeEnum
-    gross_weight: float
-    gross_weight_unit: ContainerWeightUnitEnum
-    tare_weight: Optional[float]
-    container_details: Optional[dict]
-    return_location_info: Optional[dict]
-    sequencing_priority: Optional[int]
-    recommended_truck_type: Optional[TruckTypeEnum]
-    recommended_axle_type: Optional[TruckAxleTypeEnum]
-    is_returning: bool
-    status: ContainerStatusEnum
-
-    class Config:
-        from_attributes = True
 
 
 # =========================
@@ -231,7 +226,5 @@ class ShipItemResponse(BaseModel):
 # =========================
 # Ship
 # =========================
-
-
 
 ##

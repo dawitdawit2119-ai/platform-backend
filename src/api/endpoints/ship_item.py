@@ -692,7 +692,7 @@ async def upload_ship_item_document(
         "ship_id": ship_item.ship_id,
         "ship_item_id": ship_item_id,
         "file_ext": file_ext,
-        "status":DocumentStatusEnum.APPROVED
+        "status":DocumentStatusEnum.APPROVED,
         "container_id": container_id,
 
     }
