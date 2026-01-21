@@ -54,8 +54,8 @@ class LoginResponse(BaseModel):
 # Password Reset
 
 class ResetPassword(BaseModel):
-    current_password: str = Field(..., min_length=6, max_length=8)
-    new_password: str = Field(..., min_length=6, max_length=8)
+    current_password: str = Field(..., min_length=8, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
     @model_validator(mode="after")
     def validate_passwords(self):
@@ -74,8 +74,8 @@ class ResetPasswordRequest(BaseModel):
 
 
 class ResetPasswordWithCode(BaseModel):
-    code: str = Field(..., min_length=4, max_length=10)
-    new_password: str = Field(..., min_length=6, max_length=8)
+    code: str = Field(..., min_length=6, max_length=10)
+    new_password: str = Field(..., min_length=8, max_length=128)
 
     @field_validator("code")
     @classmethod

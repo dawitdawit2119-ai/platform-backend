@@ -282,7 +282,7 @@ class Driver(Base, AuditMixin, TenantMixin):
     __tablename__ = "driver"
     first_name: Mapped[Optional[str]] = mapped_column(String(100))
     last_name: Mapped[Optional[str]] = mapped_column(String(100))
-    phone_number: Mapped[Optional[str]] = mapped_column(String(20),unique=True, nullable=False)
+    phone_number: Mapped[Optional[str]] = mapped_column(String(50),unique=True, nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     driver_license_number: Mapped[Optional[str]] = mapped_column(String(100),unique=True, nullable=False)
     status: Mapped[DriverStatusEnum] = mapped_column(
