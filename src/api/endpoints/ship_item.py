@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
@@ -38,6 +39,7 @@ RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
   ShipItemStatusEnum.REJECTED_BY_SHIPPER
 ]
+RETURNING_FEE = Decimal("10000")
 
 def validate_document_belongs_to_ship_item(
     document_id: int,
@@ -276,6 +278,16 @@ def create_ship_item(
                     "If sending 2 containers, both must be 20ft",
                     code="INVALID_CONTAINER_SIZE"
                 )
+
+
+    # -------------------------------------------------
+    # Returning logic 
+    # -------------------------------------------------
+    has_returning_container = any(c.is_returning for c in containers)
+
+    if has_returning_container:
+        data["computed_price"] += RETURNING_FEE
+        data["returning_price"] = RETURNING_FEE
 
     # --- Create ShipItem ---
     ship_item = repo.create(data)
