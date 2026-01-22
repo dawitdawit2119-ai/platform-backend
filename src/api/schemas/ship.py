@@ -21,12 +21,12 @@ class FacilityDetails(BaseModel):
     contact_email: Optional[EmailStr] = None
 
 class FacilityDetailsResponse(BaseModel):
-    country: Optional[str]
-    region: Optional[str]
-    name: Optional[str]
-    address: Optional[str]
-    contact_name: Optional[str]
-    contact_phone_number: Optional[str]
+    country: Optional[str] = None
+    region: Optional[str] = None
+    name: Optional[str] = None
+    address: Optional[str] = None
+    contact_name: Optional[str] = None
+    contact_phone_number: Optional[str] = None
     contact_email: Optional[EmailStr] = None
 
 # JSONB restricted schema for shipment details
@@ -36,7 +36,7 @@ class ShipmentDetails(BaseModel):
     delivery_number: Optional[str] = Field(None, max_length=10)
 
 class ShipmentDetailsResponse(BaseModel):
-    bill_of_lading_number: Optional[str] = Field(..., max_length=100)
+    bill_of_lading_number: Optional[str] = Field(None, max_length=100)
     pickup_number: Optional[str] = Field(None, max_length=10)
     delivery_number: Optional[str] = Field(None, max_length=10)
 
