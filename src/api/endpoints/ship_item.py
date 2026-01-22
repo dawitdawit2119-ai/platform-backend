@@ -15,7 +15,8 @@ from src.repositories.ship_item_document_repository import ShipItemDocumentRepos
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
-from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only
+from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only, require_roles
+from src.core.security.roles import Roles
 from src.repositories.truck_repository import TruckRepository
 from src.repositories.document_repository import DocumentRepository
 
@@ -546,7 +547,7 @@ def assign_driver(
 
 @router.post(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(transporter_only)],
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -557,7 +558,7 @@ async def upload_ship_item_document(
     file: UploadFile = File(..., description="The document file to upload"),
     container_id: Optional[int] = Form(None, description="Container ID if document is for a specific container"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
     try:
         ship_item = repo_ship_item.get(ship_item_id)
@@ -601,13 +602,8 @@ async def upload_ship_item_document(
         )
     
     # Validate container and document type rules
-    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT:
-        if not container_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Container return receipt requires container_id parameter"
-            )
-        
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT and container_id:
+        # For container-level return receipts, validate container
         try:
             # Use direct database access to bypass repository tenant filtering
             container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
@@ -637,8 +633,8 @@ async def upload_ship_item_document(
                 detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
         
-        # Check if container has return location info (JSON field)
-        if not container.return_location_info or not isinstance(container.return_location_info, dict):
+        # Check if container is marked as returning
+        if not container.is_returning:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Container return receipt only allowed for containers marked as returning"
@@ -685,6 +681,24 @@ async def upload_ship_item_document(
                 detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
     
+    # Delete existing documents before uploading new ones
+    if container_id:
+        # Container level upload - delete existing documents for this specific container
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.container_id == container_id and doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
+    else:
+        # Ship level upload - delete ALL documents of this type (both ship level and container level)
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
+    
     # Create Document record
     document = {
         "document_type": document_type,
@@ -699,14 +713,14 @@ async def upload_ship_item_document(
 
 @router.get(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     summary="List all metadata for a ship item"
 )
 async def list_ship_item_documents(
     ship_item_id: int,
     container_id: Optional[int] = Query(None, description="Filter by container ID"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
     ship_item: ShipItem = repo_ship_item.get(ship_item_id)
     documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
