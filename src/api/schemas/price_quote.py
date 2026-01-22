@@ -2,12 +2,23 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, EmailStr, Field
 from typing import List, Optional
 from datetime import datetime
+from typing import List, Optional
+
+from pydantic import (
+    BaseModel,
+    Field,
+    ConfigDict,
+    field_validator,
+    model_validator,
+)
+
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
 from src.domain.enums.container import ContainerSizeEnum, ContainerWeightUnitEnum
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.api.schemas.generic import PaginatedResponse
 
+# Create
 
 class PriceQuoteCreate(BaseModel):
     origin: LocationEnum
@@ -21,18 +32,75 @@ class PriceQuoteCreate(BaseModel):
     amount: Decimal
     currency: Optional[str] = Field(None, max_length= 3)
 
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            if not v.strip():
+                raise ValueError("currency cannot be empty")
+            return v.upper()
+        return v
+
+    @model_validator(mode="after")
+    def validate_business_rules(self):
+        if self.origin == self.destination:
+            raise ValueError("origin and destination cannot be the same")
+
+        if self.gross_weight_min >= self.gross_weight_max:
+            raise ValueError(
+                "gross_weight_max must be greater than gross_weight_min"
+            )
+
+        return self
+
+# Update
 
 class PriceQuoteUpdate(BaseModel):
     origin: Optional[LocationEnum] = None
     destination: Optional[LocationEnum] = None
-    gross_weight_min: Optional[int] = None
-    gross_weight_max: Optional[int] = None
+
+    gross_weight_min: Optional[int] = Field(None, gt=0)
+    gross_weight_max: Optional[int] = Field(None, gt=0)
+
     truck_type: Optional[TruckTypeEnum] = None
     container_size: Optional[ContainerSizeEnum] = None
     axle_type: Optional[TruckAxleTypeEnum] = None
     amount: Optional[Decimal] = None
     currency: Optional[str] = Field(None, max_length=3)
     status: Optional[PriceQuoteStatusEnum] = None
+
+    @field_validator("currency")
+    @classmethod
+    def normalize_currency(cls, v: Optional[str]) -> Optional[str]:
+        if v is not None:
+            if not v.strip():
+                raise ValueError("currency cannot be empty")
+            return v.upper()
+        return v
+
+    @model_validator(mode="after")
+    def validate_partial_business_rules(self):
+        if (
+            self.gross_weight_min is not None
+            and self.gross_weight_max is not None
+            and self.gross_weight_min >= self.gross_weight_max
+        ):
+            raise ValueError(
+                "gross_weight_max must be greater than gross_weight_min"
+            )
+
+        if (
+            self.origin is not None
+            and self.destination is not None
+            and self.origin == self.destination
+        ):
+            raise ValueError("origin and destination cannot be the same")
+
+        return self
+
+
+
+# Response
 
 
 class PriceQuoteResponse(BaseModel):

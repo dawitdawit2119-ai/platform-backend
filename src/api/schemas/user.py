@@ -1,62 +1,125 @@
 from datetime import datetime
 from typing import Any, Optional
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, ValidationInfo, field_validator, validator
-from enum import Enum
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
+from src.domain.regex.regex import PASSWORD_REGEX, USERNAME_REGEX, RESERVED_USERNAMES, E164_PHONE_REGEX
 
+
+#registration
 
 class UserRegisterBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    username: str = Field(..., min_length=3, max_length=255)
+    username: str = Field(..., min_length=3, max_length=30, description="Unique username")
     password: str = Field(..., min_length=8)
     email: EmailStr
-    phone: Optional[str] = None
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    user_type: UserTypeEnum
-    status: Optional[UserStatusEnum] = UserStatusEnum.ACTIVE 
 
-    # Only required for TRANSPORTER and SHIPPER
+    phone: Optional[str] = Field(default=None, min_length=7, max_length=20)
+    first_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    last_name: Optional[str] = Field(default=None, min_length=1, max_length=100)
+
+    user_type: UserTypeEnum
+    status: UserStatusEnum = UserStatusEnum.ACTIVE
     organization_id: Optional[int] = None
+
+
+    # validators
+
+    @field_validator("phone")
+    @classmethod
+    def validate_phone(cls, value: str) -> str:
+        value = value.replace(" ", "").replace("-", "")
+        if not E164_PHONE_REGEX.match(value):
+            raise ValueError(
+                "Invalid phone number. Must be in E.164 format like +2519XXXXXXXX"
+            )
+        return value
+
+    @field_validator("password")
+    @classmethod
+    def validate_password(cls, value: str) -> str:
+        if " " in value:
+            raise ValueError("Password must not contain spaces")
+
+        if not PASSWORD_REGEX.match(value):
+            raise ValueError(
+                "Password must contain at least one uppercase letter, "
+                "one lowercase letter, one digit, and one special character"
+            )
+        return value
 
     @field_validator("organization_id")
     @classmethod
     def validate_organization_id(cls, v: Any, info: ValidationInfo) -> Any:
-        # Access other fields via info.data
         user_type = info.data.get("user_type")
-        
+
         if user_type in (UserTypeEnum.TRANSPORTER, UserTypeEnum.SHIPPER):
             if v is None:
-                raise ValueError("organization_id is required for TRANSPORTER and SHIPPER users")
-        
-        if user_type in [UserTypeEnum.ADMIN, UserTypeEnum.CUSTOMER_SUPPORT] and v is not None:
-            # Logic for backoffice
-            pass
-            
+                raise ValueError(
+                    "organization_id is required for TRANSPORTER and SHIPPER users"
+                )
+
+        if user_type in (UserTypeEnum.ADMIN, UserTypeEnum.CUSTOMER_SUPPORT):
+            # Backoffice users must not be tied to an organization
+            if v is not None:
+                raise ValueError(
+                    "organization_id must be null for ADMIN and CUSTOMER_SUPPORT users"
+                )
+
         return v
+
+    @field_validator("username")
+    @classmethod
+    def validate_username(cls, value: str) -> str:
+        value = value.lower()
+
+        if " " in value:
+            raise ValueError("Username must not contain spaces")
+
+        if not USERNAME_REGEX.match(value):
+            raise ValueError(
+                "Username must start with a letter and contain only "
+                "lowercase letters, numbers, '.', or '_'"
+            )
+
+        if ".." in value or "__" in value or "._" in value or "_." in value:
+            raise ValueError("Username contains invalid character sequence")
+
+        if value in RESERVED_USERNAMES:
+            raise ValueError("This username is reserved")
+
+        return value
+
 
 class UserRegisterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
     username: str
-    email: str
+    email: EmailStr
     user_type: UserTypeEnum
     organization_id: Optional[int]
     created_at: datetime
 
 
-from pydantic import BaseModel, ConfigDict
+
+# User Profiles read only
 
 
-# ---------- Base ----------
 class UserProfileBase(BaseModel):
     user_id: int
 
 
-# ---------- Read schemas ----------
 class BackOfficeUserBase(UserProfileBase):
     model_config = ConfigDict(from_attributes=True)
 
