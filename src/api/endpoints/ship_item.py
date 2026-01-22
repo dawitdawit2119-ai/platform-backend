@@ -556,13 +556,8 @@ async def upload_ship_item_document(
         )
     
     # Validate container and document type rules
-    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT:
-        if not container_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Container return receipt requires container_id parameter"
-            )
-        
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT and container_id:
+        # For container-level return receipts, validate container
         try:
             # Use direct database access to bypass repository tenant filtering
             container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
@@ -639,6 +634,24 @@ async def upload_ship_item_document(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
+    
+    # Delete existing documents before uploading new ones
+    if container_id:
+        # Delete existing documents for this specific container
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.container_id == container_id and doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
+    else:
+        # Delete existing ship item level documents of this type
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.container_id is None and doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
     
     # Create Document record
     document = {
