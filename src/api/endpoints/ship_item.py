@@ -587,8 +587,8 @@ async def upload_ship_item_document(
                 detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
             )
         
-        # Check if container has return location info (JSON field)
-        if not container.return_location_info or not isinstance(container.return_location_info, dict):
+        # Check if container is marked as returning
+        if not container.is_returning:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Container return receipt only allowed for containers marked as returning"
@@ -637,7 +637,7 @@ async def upload_ship_item_document(
     
     # Delete existing documents before uploading new ones
     if container_id:
-        # Delete existing documents for this specific container
+        # Container level upload - delete existing documents for this specific container
         existing_docs = [
             doc for doc in ship_item.ship_item_documents 
             if doc.container_id == container_id and doc.document_type == document_type and not doc.deleted
@@ -645,10 +645,10 @@ async def upload_ship_item_document(
         for existing_doc in existing_docs:
             repo_document.soft_delete(existing_doc.id)
     else:
-        # Delete existing ship item level documents of this type
+        # Ship level upload - delete ALL documents of this type (both ship level and container level)
         existing_docs = [
             doc for doc in ship_item.ship_item_documents 
-            if doc.container_id is None and doc.document_type == document_type and not doc.deleted
+            if doc.document_type == document_type and not doc.deleted
         ]
         for existing_doc in existing_docs:
             repo_document.soft_delete(existing_doc.id)
