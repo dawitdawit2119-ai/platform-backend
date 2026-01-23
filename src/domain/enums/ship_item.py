@@ -4,6 +4,8 @@ from enum import Enum
 class ShipItemDocumentTypeEnum(Enum):
     PROOF_OF_DELIVERY = "proof_of_delivery"
     CONTAINER_INTERCHANGE_DOCUMENT = "container_interchange_document"
+    PROOF_OF_DELIVERY_OF_DOCUMENT= "proof_of_delivery_of_document"
+
 
 
 

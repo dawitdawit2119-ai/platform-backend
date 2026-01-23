@@ -642,8 +642,17 @@ async def upload_ship_item_document(
             detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
     
+    # Proof of Delivery of document can only be uploaded when shipment is DELIVERED
+    if document_type == ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT:
+      if ship.status != ShipStatusEnum.DELIVERED:
+         raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proof of Delivery document can only be uploaded after shipment is delivered"
+         )
+
+    
     # Validate container and document type rules
-    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT and container_id:
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT and container_id:
         # For container-level return receipts, validate container
         try:
             # Use direct database access to bypass repository tenant filtering
