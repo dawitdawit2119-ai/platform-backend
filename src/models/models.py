@@ -155,6 +155,7 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
     computed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    returning_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     status: Mapped[ShipItemStatusEnum] = mapped_column(
         SAEnum(ShipItemStatusEnum, native_enum=False, length=50),

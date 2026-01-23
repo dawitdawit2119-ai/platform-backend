@@ -109,7 +109,27 @@ class ShipItemSchema(BaseModel):
     driver_id: Optional[int] = None
     transporter_id: int
 
+
+
 # Transporter Ship View
+class ContainerResponse(BaseModel):
+    id: int
+    container_number: str
+    container_size: ContainerSizeEnum
+    container_type: ContainerTypeEnum
+    gross_weight: float
+    gross_weight_unit: ContainerWeightUnitEnum
+    tare_weight: Optional[float]
+    container_details: Optional[dict]
+    return_location_info: Optional[dict]
+    sequencing_priority: Optional[int]
+    recommended_truck_type: Optional[TruckTypeEnum]
+    recommended_axle_type: Optional[TruckAxleTypeEnum]
+    is_returning: bool
+    status: ContainerStatusEnum
+
+    model_config = ConfigDict(from_attributes=True)
+
 
 class ShipTransporterResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -153,14 +173,6 @@ class TransporterSuggestionResponse(PaginatedResponse):
 
 
 
-
-
-
-###
-from datetime import datetime, date
-from typing import Optional, List
-from pydantic import BaseModel
-
 # =========================
 # Truck
 # =========================
@@ -194,29 +206,6 @@ class DriverResponse(BaseModel):
     email: str
     driver_license_number: str
     status: DriverStatusEnum
-
-    model_config = ConfigDict(from_attributes=True)
-
-
-# =========================
-# Container
-# =========================
-
-class ContainerResponse(BaseModel):
-    id: int
-    container_number: str
-    container_size: ContainerSizeEnum
-    container_type: ContainerTypeEnum
-    gross_weight: float
-    gross_weight_unit: ContainerWeightUnitEnum
-    tare_weight: Optional[float]
-    container_details: Optional[dict]
-    return_location_info: Optional[dict]
-    sequencing_priority: Optional[int]
-    recommended_truck_type: Optional[TruckTypeEnum]
-    recommended_axle_type: Optional[TruckAxleTypeEnum]
-    is_returning: bool
-    status: ContainerStatusEnum
 
     model_config = ConfigDict(from_attributes=True)
 

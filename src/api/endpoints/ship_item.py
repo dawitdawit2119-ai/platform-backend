@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
@@ -39,6 +40,7 @@ RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
   ShipItemStatusEnum.REJECTED_BY_SHIPPER
 ]
+RETURNING_FEE = Decimal("10000")
 
 def validate_document_belongs_to_ship_item(
     document_id: int,
@@ -278,6 +280,16 @@ def create_ship_item(
                     code="INVALID_CONTAINER_SIZE"
                 )
 
+
+    # -------------------------------------------------
+    # Returning logic 
+    # -------------------------------------------------
+    has_returning_container = any(c.is_returning for c in containers)
+
+    if has_returning_container:
+        data["computed_price"] += RETURNING_FEE
+        data["returning_price"] = RETURNING_FEE
+
     # --- Create ShipItem ---
     ship_item = repo.create(data)
 
@@ -304,9 +316,11 @@ def get_ship_item(
     ship_item = repo.get(id)
     return ShipItemResponse.model_validate(ship_item)
 
-
-
-@router.patch("/{ship_item_id}",dependencies=[Depends(cs_only)], response_model=GenericCUDResponse)
+@router.patch(
+    "/{ship_item_id}",
+    dependencies=[Depends(cs_only)],
+    response_model=GenericCUDResponse,
+)
 def update_ship_item(
     ship_item_id: int,
     payload: ShipItemUpdate,
@@ -317,18 +331,20 @@ def update_ship_item(
     data = payload.model_dump(exclude_unset=True)
     container_ids = data.pop("container_ids", None)
 
-    # --- Get existing ship item ---
     ship_item = repo.get(ship_item_id)
+
     if ship_item.status in RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Cannot update ship_item with status {ship_item.status.value}",
-            code="SHIP_ITEM_RESTRICTED_STATUS"
+            code="SHIP_ITEM_RESTRICTED_STATUS",
         )
-    # --- Container rules only if container_ids provided ---
-    if container_ids is not None:
 
-        # --- Validation: 1 or 2 containers only ---
+    # -------------------------------------------------
+    # Determine effective containers AFTER update
+    # -------------------------------------------------
+    if container_ids is not None:
+        # Validate count
         if not (1 <= len(container_ids) <= 2):
             raise CustomHTTPException(
                 status.HTTP_400_BAD_REQUEST,
@@ -336,13 +352,9 @@ def update_ship_item(
                 code="INVALID_CONTAINER_COUNT",
             )
 
-        # --- Fetch containers ---
-        containers = []
-        for cid in container_ids:
-            container = container_repo.get(cid)
-            containers.append(container)
+        containers = [container_repo.get(cid) for cid in container_ids]
 
-        # --- Rule: if 2 containers, both must be 20ft ---
+        # Size rule
         if len(containers) == 2:
             for c in containers:
                 if c.container_size != ContainerSizeEnum.TWENTY_FEET:
@@ -351,15 +363,43 @@ def update_ship_item(
                         "If sending 2 containers, both must be 20ft",
                         code="INVALID_CONTAINER_SIZE",
                     )
+    else:
+        # Containers unchanged → use existing ones
+        containers = [c for c in ship_item.containers if not c.deleted]
 
-    # --- Update ship item fields ---
+    # -------------------------------------------------
+    # Returning recalculation (CRITICAL PART)
+    # -------------------------------------------------
+    has_returning_container = any(c.is_returning for c in containers)
+
+    # Normalize computed_price (remove old returning fee)
+    if ship_item.returning_price:
+        base_price = ship_item.computed_price - ship_item.returning_price
+    else:
+        base_price = ship_item.computed_price
+
+    # If computed_price is explicitly provided, override base
+    if "computed_price" in data:
+        base_price = Decimal(data["computed_price"])
+
+    # Re-apply returning fee if needed
+    if has_returning_container:
+        data["computed_price"] = base_price + RETURNING_FEE
+        data["returning_price"] = RETURNING_FEE
+    else:
+        data["computed_price"] = base_price
+        data["returning_price"] = None
+
+    # -------------------------------------------------
+    # Update ship item
+    # -------------------------------------------------
     ship_item = repo.update(ship_item_id, data)
 
-    # --- Sync container associations ---
+    # -------------------------------------------------
+    # Sync containers
+    # -------------------------------------------------
     if container_ids is not None:
-        existing_ids = {
-            c.id for c in ship_item.containers if not c.deleted
-        }
+        existing_ids = {c.id for c in ship_item.containers if not c.deleted}
         incoming_ids = set(container_ids)
 
         to_add = incoming_ids - existing_ids
@@ -371,17 +411,18 @@ def update_ship_item(
                 ship_item_container_repo.hard_delete(assoc_id)
 
         for cid in to_add:
-            ship_item_container_repo.create({
-                "ship_item_id": ship_item_id,
-                "container_id": cid,
-            })
+            ship_item_container_repo.create(
+                {
+                    "ship_item_id": ship_item_id,
+                    "container_id": cid,
+                }
+            )
 
     return GenericCUDResponse(
         status=True,
         success_message="Ship item updated successfully",
         result=ShipItemResponse.model_validate(ship_item),
     )
-
 
 
 @router.delete("/{ship_item_id}",dependencies=[Depends(cs_only)], status_code=status.HTTP_204_NO_CONTENT)
