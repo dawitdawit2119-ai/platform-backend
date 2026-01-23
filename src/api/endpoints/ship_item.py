@@ -647,7 +647,7 @@ async def upload_ship_item_document(
       if ship.status != ShipStatusEnum.DELIVERED:
          raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Proof of Delivery document can only be uploaded after shipment is delivered"
+            detail="Proof of Delivery of  document can only be uploaded after shipment is delivered"
          )
 
     
