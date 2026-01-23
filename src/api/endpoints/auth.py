@@ -66,12 +66,15 @@ def tesy(
         "description": "Returns a captcha image directly.",
     }
 })
-def get_captcha_image(captcha: CaptchaData = Depends(generate_captcha_text)):
+def get_captcha_image(
+    captcha: CaptchaData = Depends(generate_captcha_text),
+    repo_captcha: CaptchaRepository = Depends(get_repository(CaptchaRepository))
+):
 
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
-    captcha: CaptchaData = get_captcha(captcha_data=captcha)
+    captcha: CaptchaData = get_captcha(captcha_data=captcha, repo=repo_captcha)
     image = ImageCaptcha(width=280, height=90)
     data = image.generate(captcha.captcha_text)
 
@@ -79,11 +82,15 @@ def get_captcha_image(captcha: CaptchaData = Depends(generate_captcha_text)):
 
 
 @router.post("/verify-captcha")
-def verify_captcha_solution(captcha_id: str = Form(...), captcha_solution: str = Form(...)):
+def verify_captcha_solution(
+    captcha_id: str = Form(...), 
+    captcha_solution: str = Form(...),
+    repo_captcha: CaptchaRepository = Depends(get_repository(CaptchaRepository))
+):
     """
     Verify the CAPTCHA solution
     """
-    is_valid: bool = verify_captcha(captcha_id=captcha_id, solution=captcha_solution)
+    is_valid: bool = verify_captcha(captcha_id=captcha_id, solution=captcha_solution, repo=repo_captcha)
     if is_valid:
         return {"success": True, "message": "CAPTCHA verified"}
     
@@ -99,9 +106,10 @@ def login(
     payload: LoginRequest,
     response: Response,
     db: Session = Depends(get_db),
+    repo_captcha: CaptchaRepository = Depends(get_repository(CaptchaRepository)),
 ):
     
-    verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution)
+    verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution, repo=repo_captcha)
 
     result = db.execute(
         select(User).where(User.email == payload.email)

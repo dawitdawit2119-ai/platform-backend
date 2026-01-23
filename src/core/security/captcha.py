@@ -11,8 +11,6 @@ from src.repositories.captcha_repository import CaptchaRepository
 from src.repositories.dependencies import get_repository
 from src.core.settings.settings import settings
 
-repo: CaptchaRepository = CaptchaRepository(tenant_enabled=False)
-
 captcha_text_lenght = 6
 def generate_captcha_text() -> CaptchaData:
     return CaptchaData(
@@ -22,7 +20,7 @@ def generate_captcha_text() -> CaptchaData:
         )
     )
 
-def get_captcha(captcha_data: CaptchaData)-> CaptchaData:
+def get_captcha(captcha_data: CaptchaData, repo: CaptchaRepository = Depends(get_repository(CaptchaRepository)))-> CaptchaData:
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
@@ -36,7 +34,7 @@ def get_captcha(captcha_data: CaptchaData)-> CaptchaData:
 
     return captcha_data
 
-def verify_captcha(captcha_id: str, solution: str):
+def verify_captcha(captcha_id: str, solution: str, repo: CaptchaRepository = Depends(get_repository(CaptchaRepository))):
     """
     Verify the CAPTCHA solution
     """

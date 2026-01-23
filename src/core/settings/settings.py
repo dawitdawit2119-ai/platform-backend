@@ -29,9 +29,9 @@ class Settings(BaseSettings):
     otp_validity_minutes: int = 60
     enable_auto_migration: bool = False
     require_captcha: bool = True
-
+    database_url:str=""
     company_name: str
-    telebirr_integration_url: str
+    telebirr_integration_url: str=""
     model_config = SettingsConfigDict(env_file=".env")
 
 
