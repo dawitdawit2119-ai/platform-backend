@@ -3,6 +3,7 @@ from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional
 from datetime import datetime, date
 
+from src.api.schemas.organization import OrganizationRead
 from src.domain.enums.container import (
     ContainerSizeEnum,
     ContainerStatusEnum,
@@ -255,3 +256,31 @@ class ShipTransporterResponse(BaseModel):
 
 
 ##
+
+## FOR TRANSPORTER
+class ShipItemShipperResponse(BaseModel):
+    id: int
+    ship_id: int
+    transporter_id: int
+
+    truck_id: Optional[int]
+    driver_id: Optional[int]
+
+    computed_price: Decimal
+    returning_price: Optional[Decimal]
+    currency: str
+    status: ShipItemStatusEnum
+
+    payment_id: Optional[int]
+
+    truck: Optional[TruckResponse]
+    driver: Optional[DriverResponse]
+    transporter: Optional[OrganizationRead]
+    containers: List[ContainerResponse] = []
+
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {
+        "from_attributes": True
+    }

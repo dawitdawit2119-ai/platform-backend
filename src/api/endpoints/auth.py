@@ -114,7 +114,7 @@ def login(
             detail="Invalid email or password",
         )
 
-    if user.user_type.value != payload.role:
+    if user.user_type.value != payload.role.value:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User role mismatch",

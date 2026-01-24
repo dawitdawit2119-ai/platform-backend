@@ -34,7 +34,7 @@ from src.repositories.ship_document_repository import ShipDocumentRepository
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
 from src.api.schemas.ship import (
-    AssignShipItemsRequest, ShipCreate, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
+    AssignShipItemsRequest, ShipCreate, ShipItemResponse, ShipItemShipperResponse, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
@@ -623,6 +623,18 @@ def accept_ship(
         success_message=f"Ship {ship_id} accepted successfully by shipper.",
         result=None,
     )
+
+@router.get("/{ship_id}/list-accepted-ship-items", response_model=List[ShipItemShipperResponse])
+def list_accepted_ship_items(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    ship_item_repo: ShipItemRepository = Depends(get_ship_item)
+):
+    ship: Ship = ship_repo.get(ship_id)
+    if not ship.status == ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+        return []
+    ship_item_list: List[ShipItem] = ship_item_repo.get_by_ship_id(ship_id=ship_id)
+    return ship_item_list
 
 
 

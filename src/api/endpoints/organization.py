@@ -115,7 +115,6 @@ async def delete(
         raise HTTPException(status_code=404, detail="Not found or already deleted")
     return None
 
-
 @router.post(
     "/documents",
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
@@ -129,7 +128,32 @@ async def upload_document(
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
-    org = repo.get(id = organization_id)
+    org: Organization = repo.get(id = organization_id)
+
+    # TODO REFACTOR
+    if org.type == OrganizationTypeEnum.SHIPPER:
+        if document_type not in [DocumentTypeEnum.TRADE_LICENCE,
+                          DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID,
+                          DocumentTypeEnum.OTHER]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bad request"
+            )
+
+    if org.type == OrganizationTypeEnum.TRANSPORTER:
+        if document_type not in [DocumentTypeEnum.TRADE_LICENCE,
+                          DocumentTypeEnum.OTHER]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bad request"
+            )
+
+    if repo_document.hasApprovedDocumentType(documenr_type=document_type):
+        raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Already exist"
+            )
+        
     file_ext = validate_extension_from_filename(file.filename)
 
     # Create Document record
