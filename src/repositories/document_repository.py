@@ -8,6 +8,25 @@ from src.models.models import Document
 class DocumentRepository(BaseRepository[Document]):
     model = Document
 
+    ## FOR ORGANIZATION
+    def hasApprovedDocumentType(self, documenr_type: DocumentTypeEnum) -> bool:
+        stmt = select(func.count(func.distinct(Document.document_type)))
+        stmt = self._apply_deleted_filter(stmt=stmt, deleted=[False
+        ])
+        stmt = self._apply_tenant_scope(stmt=stmt)
+        conditions = [
+            Document.document_type == documenr_type,
+            Document.status == DocumentStatusEnum.APPROVED
+        ]
+        stmt = stmt.where(*conditions)
+
+        def action() -> int:
+            return self.db.scalar(stmt) or 0
+
+        found_count = self._execute(action)
+        return found_count > 0
+
+
     def has_required_documents(
         self,
         *,
