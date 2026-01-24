@@ -1,3 +1,4 @@
+from decimal import Decimal
 from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
@@ -6,6 +7,7 @@ from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
@@ -14,8 +16,11 @@ from src.repositories.ship_item_document_repository import ShipItemDocumentRepos
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
-from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only
+from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only, require_roles
+from src.core.security.roles import Roles
 from src.repositories.truck_repository import TruckRepository
+from src.repositories.document_repository import DocumentRepository
+
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
 router = APIRouter()
@@ -27,6 +32,7 @@ get_user_aware_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 get_ship_repo = get_user_aware_repository(ShipRepository)
+get_document_repo = get_tenant_aware_repository(DocumentRepository)
 
 
 # restricted statuses
@@ -34,6 +40,7 @@ RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
   ShipItemStatusEnum.REJECTED_BY_SHIPPER
 ]
+RETURNING_FEE = Decimal("10000")
 
 def validate_document_belongs_to_ship_item(
     document_id: int,
@@ -273,6 +280,16 @@ def create_ship_item(
                     code="INVALID_CONTAINER_SIZE"
                 )
 
+
+    # -------------------------------------------------
+    # Returning logic 
+    # -------------------------------------------------
+    has_returning_container = any(c.is_returning for c in containers)
+
+    if has_returning_container:
+        data["computed_price"] += RETURNING_FEE
+        data["returning_price"] = RETURNING_FEE
+
     # --- Create ShipItem ---
     ship_item = repo.create(data)
 
@@ -299,9 +316,11 @@ def get_ship_item(
     ship_item = repo.get(id)
     return ShipItemResponse.model_validate(ship_item)
 
-
-
-@router.patch("/{ship_item_id}",dependencies=[Depends(cs_only)], response_model=GenericCUDResponse)
+@router.patch(
+    "/{ship_item_id}",
+    dependencies=[Depends(cs_only)],
+    response_model=GenericCUDResponse,
+)
 def update_ship_item(
     ship_item_id: int,
     payload: ShipItemUpdate,
@@ -312,18 +331,20 @@ def update_ship_item(
     data = payload.model_dump(exclude_unset=True)
     container_ids = data.pop("container_ids", None)
 
-    # --- Get existing ship item ---
     ship_item = repo.get(ship_item_id)
+
     if ship_item.status in RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Cannot update ship_item with status {ship_item.status.value}",
-            code="SHIP_ITEM_RESTRICTED_STATUS"
+            code="SHIP_ITEM_RESTRICTED_STATUS",
         )
-    # --- Container rules only if container_ids provided ---
-    if container_ids is not None:
 
-        # --- Validation: 1 or 2 containers only ---
+    # -------------------------------------------------
+    # Determine effective containers AFTER update
+    # -------------------------------------------------
+    if container_ids is not None:
+        # Validate count
         if not (1 <= len(container_ids) <= 2):
             raise CustomHTTPException(
                 status.HTTP_400_BAD_REQUEST,
@@ -331,13 +352,9 @@ def update_ship_item(
                 code="INVALID_CONTAINER_COUNT",
             )
 
-        # --- Fetch containers ---
-        containers = []
-        for cid in container_ids:
-            container = container_repo.get(cid)
-            containers.append(container)
+        containers = [container_repo.get(cid) for cid in container_ids]
 
-        # --- Rule: if 2 containers, both must be 20ft ---
+        # Size rule
         if len(containers) == 2:
             for c in containers:
                 if c.container_size != ContainerSizeEnum.TWENTY_FEET:
@@ -346,15 +363,43 @@ def update_ship_item(
                         "If sending 2 containers, both must be 20ft",
                         code="INVALID_CONTAINER_SIZE",
                     )
+    else:
+        # Containers unchanged → use existing ones
+        containers = [c for c in ship_item.containers if not c.deleted]
 
-    # --- Update ship item fields ---
+    # -------------------------------------------------
+    # Returning recalculation (CRITICAL PART)
+    # -------------------------------------------------
+    has_returning_container = any(c.is_returning for c in containers)
+
+    # Normalize computed_price (remove old returning fee)
+    if ship_item.returning_price:
+        base_price = ship_item.computed_price - ship_item.returning_price
+    else:
+        base_price = ship_item.computed_price
+
+    # If computed_price is explicitly provided, override base
+    if "computed_price" in data:
+        base_price = Decimal(data["computed_price"])
+
+    # Re-apply returning fee if needed
+    if has_returning_container:
+        data["computed_price"] = base_price + RETURNING_FEE
+        data["returning_price"] = RETURNING_FEE
+    else:
+        data["computed_price"] = base_price
+        data["returning_price"] = None
+
+    # -------------------------------------------------
+    # Update ship item
+    # -------------------------------------------------
     ship_item = repo.update(ship_item_id, data)
 
-    # --- Sync container associations ---
+    # -------------------------------------------------
+    # Sync containers
+    # -------------------------------------------------
     if container_ids is not None:
-        existing_ids = {
-            c.id for c in ship_item.containers if not c.deleted
-        }
+        existing_ids = {c.id for c in ship_item.containers if not c.deleted}
         incoming_ids = set(container_ids)
 
         to_add = incoming_ids - existing_ids
@@ -366,17 +411,18 @@ def update_ship_item(
                 ship_item_container_repo.hard_delete(assoc_id)
 
         for cid in to_add:
-            ship_item_container_repo.create({
-                "ship_item_id": ship_item_id,
-                "container_id": cid,
-            })
+            ship_item_container_repo.create(
+                {
+                    "ship_item_id": ship_item_id,
+                    "container_id": cid,
+                }
+            )
 
     return GenericCUDResponse(
         status=True,
         success_message="Ship item updated successfully",
         result=ShipItemResponse.model_validate(ship_item),
     )
-
 
 
 @router.delete("/{ship_item_id}",dependencies=[Depends(cs_only)], status_code=status.HTTP_204_NO_CONTENT)
@@ -418,8 +464,29 @@ def assign_truck(
     truck_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository))
-):
+    truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository)),
+    document_repo: DocumentRepository = Depends(get_document_repo),
+): 
+
+    # validate docs
+    required_docs = [
+        DocumentTypeEnum.LIBRE
+    ]
+
+    is_valid = document_repo.has_required_documents(
+        organization_id=organization_id,
+        truck_id=truck_id,
+        document_types=required_docs,
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Truck Libre must be uploaded before assigning to ship item.",
+            code="MISSING_TRUCK_DOCUMENT",
+        )
+
     ship_item: ShipItem = repo.get(ship_item_id)
     if(ship_item.transporter_id != organization_id):
          raise CustomHTTPException(
@@ -460,8 +527,29 @@ def assign_driver(
     driver_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository))
+    driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository)),
+    document_repo: DocumentRepository = Depends(get_document_repo),
+
 ):
+    # validate docs
+    required_docs = [
+        DocumentTypeEnum.DRIVER_ID,
+        DocumentTypeEnum.DRIVER_LICENSE
+    ]
+
+    is_valid = document_repo.has_required_documents(
+        organization_id=organization_id,
+        driver_id=driver_id,
+        document_types=required_docs,
+        allowed_statuses=[DocumentStatusEnum.APPROVED],
+    )
+
+    if not is_valid:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Driver id and license must be uploaded before assigning to ship item.",
+            code="MISSING_DRIVER_DOCUMENTS",
+        )
     ship_item: ShipItem = repo.get(ship_item_id)
     if(ship_item.transporter_id != organization_id):
         raise CustomHTTPException(
@@ -500,7 +588,7 @@ def assign_driver(
 
 @router.post(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -509,11 +597,149 @@ async def upload_ship_item_document(
     ship_item_id: int,
     document_type: ShipItemDocumentTypeEnum = Form(..., description="Type of the document"),
     file: UploadFile = File(..., description="The document file to upload"),
+    container_id: Optional[int] = Form(None, description="Container ID if document is for a specific container"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    ship_item = repo_ship_item.get(ship_item_id)
+    try:
+        ship_item = repo_ship_item.get(ship_item_id)
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ship item with ID {ship_item_id} not found or access denied"
+        )
+    
     file_ext = validate_extension_from_filename(file.filename)
+    
+    # Validate shipment has started
+    from src.domain.enums.ship import ShipStatusEnum
+    from src.domain.enums.container import ContainerStatusEnum
+    from src.repositories.container_repository import ContainerRepository
+    from src.models.models import Ship, Container
+    
+    try:
+        ship = repo_ship_item.db.query(Ship).filter(Ship.id == ship_item.ship_id).first()
+        if not ship:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Ship with ID {ship_item.ship_id} not found"
+            )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Ship with ID {ship_item.ship_id} not found or access denied"
+        )
+    
+    # Shipment must be in progress or completed
+    if ship.status not in [
+        ShipStatusEnum.READY_FOR_PICKUP,
+        ShipStatusEnum.IN_TRANSIT, 
+        ShipStatusEnum.DELIVERED,
+        ShipStatusEnum.COMPLETED
+    ]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
+        )
+    
+    # Validate container and document type rules
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT and container_id:
+        # For container-level return receipts, validate container
+        try:
+            # Use direct database access to bypass repository tenant filtering
+            container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
+            if not container:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Container with ID {container_id} not found"
+                )
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Container with ID {container_id} not found or access denied"
+            )
+        
+        # Verify container belongs to this ship item
+        from src.models.models import ShipItemContainer
+        from sqlalchemy import select
+        stmt = select(ShipItemContainer).where(
+            ShipItemContainer.ship_item_id == ship_item_id,
+            ShipItemContainer.container_id == container_id
+        )
+        container_link = repo_ship_item.db.scalar(stmt)
+        
+        if not container_link:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
+            )
+        
+        # Check if container is marked as returning
+        if not container.is_returning:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Container return receipt only allowed for containers marked as returning"
+            )
+        
+        # Check container status
+        if container.status not in [
+            ContainerStatusEnum.IN_TRANSIT,
+            ContainerStatusEnum.DELIVERED,
+            ContainerStatusEnum.COMPLETED
+        ]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Container return receipt only allowed for containers in transit or delivered. Current container status: {container.status.value}. Required statuses: in_transit, delivered, or completed"
+            )
+    elif container_id:
+        # For other document types, still validate container belongs to ship item if container_id is provided
+        try:
+            # Use direct database access to bypass repository tenant filtering
+            container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
+            if not container:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail=f"Container with ID {container_id} not found"
+                )
+        except Exception as e:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Container with ID {container_id} not found or access denied"
+            )
+        
+        # Verify container belongs to this ship item
+        from src.models.models import ShipItemContainer
+        from sqlalchemy import select
+        stmt = select(ShipItemContainer).where(
+            ShipItemContainer.ship_item_id == ship_item_id,
+            ShipItemContainer.container_id == container_id
+        )
+        container_link = repo_ship_item.db.scalar(stmt)
+        
+        if not container_link:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Container {container_id} does not belong to ship item {ship_item_id}"
+            )
+    
+    # Delete existing documents before uploading new ones
+    if container_id:
+        # Container level upload - delete existing documents for this specific container
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.container_id == container_id and doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
+    else:
+        # Ship level upload - delete ALL documents of this type (both ship level and container level)
+        existing_docs = [
+            doc for doc in ship_item.ship_item_documents 
+            if doc.document_type == document_type and not doc.deleted
+        ]
+        for existing_doc in existing_docs:
+            repo_document.soft_delete(existing_doc.id)
+    
     # Create Document record
     document = {
         "document_type": document_type,
@@ -521,22 +747,30 @@ async def upload_ship_item_document(
         "ship_id": ship_item.ship_id,
         "ship_item_id": ship_item_id,
         "file_ext": file_ext,
-
+        "status":DocumentStatusEnum.APPROVED,
+        "container_id": container_id
     }
     return repo_document.create(document)
 
 @router.get(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     summary="List all metadata for a ship item"
 )
 async def list_ship_item_documents(
     ship_item_id: int,
+    container_id: Optional[int] = Query(None, description="Filter by container ID"),
     repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
     ship_item: ShipItem = repo_ship_item.get(ship_item_id)
-    return list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+    
+    # Filter by container if specified
+    if container_id is not None:
+        documents = [doc for doc in documents if doc.container_id == container_id]
+    
+    return documents
 
 
 

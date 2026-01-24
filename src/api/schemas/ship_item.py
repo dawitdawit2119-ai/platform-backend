@@ -1,11 +1,17 @@
+from datetime import datetime
 from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field
-from datetime import datetime
 from typing import List, Optional, Dict
+
+from pydantic import BaseModel, Field, ConfigDict, field_validator, model_validator
+
 from src.api.schemas.container import ContainerResponse
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.domain.enums.document import DocumentStatusEnum
+
+# Ship Item Document
+
 
 class ShipItemDocumentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -21,21 +27,42 @@ class ShipItemDocumentResponse(BaseModel):
     rejection_reason: Optional[str] = None
 
 
+# Create
 
 
 class ShipItemCreate(BaseModel):
-    ship_id: int
-    transporter_id: int
-    container_ids:List[int]
+    ship_id: int = Field(..., gt=0)
+    transporter_id: int = Field(..., gt=0)
+
+    container_ids: List[int] = Field(..., min_length=1)
+
     computed_price: Decimal = Field(..., ge=0)
 
+    @field_validator("container_ids")
+    @classmethod
+    def validate_container_ids(cls, v: List[int]) -> List[int]:
+        if any(cid <= 0 for cid in v):
+            raise ValueError("container_ids must contain only positive integers")
+        return v
 
+# Update
 
 class ShipItemUpdate(BaseModel):
-    transporter_id: Optional[int] = None
+    transporter_id: Optional[int] = Field(None, gt=0)
     container_ids: Optional[List[int]] = None
     computed_price: Optional[Decimal] = Field(None, ge=0)
 
+    @field_validator("container_ids")
+    @classmethod
+    def validate_container_ids(cls, v: Optional[List[int]]) -> Optional[List[int]]:
+        if v is not None:
+            if not v:
+                raise ValueError("container_ids cannot be empty")
+            if any(cid <= 0 for cid in v):
+                raise ValueError("container_ids must contain only positive integers")
+        return v
+
+# Response
 
 class ShipItemResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -64,6 +91,7 @@ class ShipItemResponse(BaseModel):
 class ShipItemPaginatedResponse(PaginatedResponse):
     items: List[ShipItemResponse]
 
+# Assign Truck Response
 
 class ShipItemAssignTruckResponse(BaseModel):
     status: bool

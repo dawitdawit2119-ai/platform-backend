@@ -155,6 +155,7 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
     computed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
+    returning_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
     status: Mapped[ShipItemStatusEnum] = mapped_column(
         SAEnum(ShipItemStatusEnum, native_enum=False, length=50),
@@ -202,6 +203,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item_document"
     ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
     ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
+    container_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("container.id"), nullable=True)
     document_type: Mapped[ShipItemDocumentTypeEnum] = mapped_column(
         SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50),
         nullable=False
@@ -218,6 +220,7 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
 
     ship_item = relationship("ShipItem", back_populates="ship_item_documents")
     ship = relationship("Ship", back_populates="ship_item_documents")
+    container = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
 
 
 class LocationLog(Base, AuditMixin, TenantMixin):
@@ -317,7 +320,7 @@ class Driver(Base, AuditMixin, TenantMixin):
     __tablename__ = "driver"
     first_name: Mapped[Optional[str]] = mapped_column(String(100))
     last_name: Mapped[Optional[str]] = mapped_column(String(100))
-    phone_number: Mapped[Optional[str]] = mapped_column(String(20),unique=True, nullable=False)
+    phone_number: Mapped[Optional[str]] = mapped_column(String(50),unique=True, nullable=False)
     email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False)
     driver_license_number: Mapped[Optional[str]] = mapped_column(String(100),unique=True, nullable=False)
     status: Mapped[DriverStatusEnum] = mapped_column(
@@ -375,6 +378,7 @@ class Container(Base, AuditMixin, TenantMixin):
     )
     ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"), nullable=True)
     ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
+    ship_item_documents = relationship("ShipItemDocument", back_populates="container")
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"

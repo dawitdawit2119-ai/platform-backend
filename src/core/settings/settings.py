@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     mail_username: str
     mail_password: str
     mail_from: str
+    database_url:str = ""
     mail_port: int
     mail_server: str
     otp_validity_minutes: int = 60

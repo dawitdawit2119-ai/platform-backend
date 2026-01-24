@@ -15,6 +15,8 @@ from src.models.models import Document, Organization
 from src.repositories.dependencies import get_repository, get_tenant_aware_repository, get_user_aware_repository
 from src.repositories.document_repository import DocumentRepository
 from src.repositories.organization_repository import OrganizationRepository
+from src.domain.enums.document import DocumentStatusEnum
+
 from src.services.document import DocumentService
 
 
@@ -136,6 +138,7 @@ async def upload_document(
         "file_path": str(await DocumentService.save_on_aws(file=file)),
         "entity_type": DocumentEntityType.ORGANIZATION,
         "file_ext":file_ext,
+        "status":DocumentStatusEnum.APPROVED
     }
     return repo_document.create(document)
 
