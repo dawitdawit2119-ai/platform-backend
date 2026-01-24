@@ -611,6 +611,7 @@ async def upload_ship_item_document(
     
     file_ext = validate_extension_from_filename(file.filename)
     
+
     # Validate shipment has started
     from src.domain.enums.ship import ShipStatusEnum
     from src.domain.enums.container import ContainerStatusEnum
@@ -642,12 +643,12 @@ async def upload_ship_item_document(
             detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
     
-    # Proof of Delivery of document can only be uploaded when shipment is DELIVERED
+    # Proof of Delivery of document can only be uploaded when ship item is DELIVERED
     if document_type == ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT:
-      if ship.status != ShipStatusEnum.DELIVERED:
+      if ship_item.status != ShipItemStatusEnum.DELIVERED:
          raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Proof of Delivery of  document can only be uploaded after shipment is delivered"
+            detail="Proof of Delivery of  document can only be uploaded after ship item is delivered"
          )
 
     
