@@ -611,6 +611,7 @@ async def upload_ship_item_document(
     
     file_ext = validate_extension_from_filename(file.filename)
     
+
     # Validate shipment has started
     from src.domain.enums.ship import ShipStatusEnum
     from src.domain.enums.container import ContainerStatusEnum
@@ -642,9 +643,18 @@ async def upload_ship_item_document(
             detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
     
+    # Proof of Delivery of document can only be uploaded when ship item is DELIVERED
+    if document_type == ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT:
+      if ship_item.status != ShipItemStatusEnum.DELIVERED:
+         raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Proof of Delivery of  document can only be uploaded after ship item is delivered"
+         )
+
+    
     # Validate container and document type rules
-    if document_type == ShipItemDocumentTypeEnum.CONTAINER_RETURN_RECEIPT and container_id:
-        # For container-level return receipts, validate container
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT and container_id:
+        # For container-level interchange documents, validate container
         try:
             # Use direct database access to bypass repository tenant filtering
             container = repo_ship_item.db.query(Container).filter(Container.id == container_id).first()
