@@ -33,6 +33,14 @@ class Settings(BaseSettings):
 
     company_name: str
     telebirr_integration_url: str = ""
+
+    AWS_REGION: str = "us-east-1"
+    SQS_QUEUE_URL: str
+    SQS_QUEUE_NAME: str
+    SQS_VISIBILITY_TIMEOUT: int = 30
+    SQS_WAIT_TIME_SECONDS: int = 20
+    SQS_MAX_NUMBER_OF_MESSAGES: int = 10
+
     model_config = SettingsConfigDict(env_file=".env")
 
 
