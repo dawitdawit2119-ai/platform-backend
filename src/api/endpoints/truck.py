@@ -11,6 +11,7 @@ from src.api.schemas.truck import TruckCreate, TruckPaginatedResponse, TruckStat
 # from src.models.models import Truck
 from src.core.api_utils import build_filters
 from src.core.file_utils import validate_extension_from_filename
+from src.core.exceptions import CustomHTTPException
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Document, Truck
 from src.repositories.dependencies import get_tenant_aware_repository
@@ -23,6 +24,12 @@ router = APIRouter()
 
 get_truck_repo = get_tenant_aware_repository(TruckRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
+
+# Allowed document types
+valid_docs = [
+     DocumentTypeEnum.LIBRE,
+     DocumentTypeEnum.OTHER,
+]
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_truck(
@@ -131,6 +138,15 @@ async def upload_document(
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: TruckRepository = Depends(get_truck_repo)
 ):
+
+    # Validate document type
+    if document_type not in valid_docs:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Document type '{document_type.value}' is not allowed. Allowed types are: {[d.value for d in valid_docs]}",
+            code="INVALID_DOCUMENT_TYPE"
+        )
+
     truck = repo.get(id = id)
     file_ext = validate_extension_from_filename(file.filename)
 
@@ -190,6 +206,14 @@ async def update_document(
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: TruckRepository = Depends(get_truck_repo)
 ):
+    # --- FAIL FAST: Validate document_type first ---
+    if document_type and document_type not in valid_docs:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Document type '{document_type.value}' is not allowed. Allowed types are: {[d.value for d in valid_docs]}",
+            code="INVALID_DOCUMENT_TYPE"
+        )
+
     truck = repo.get(id = id)
     document: Document = repo_document.get(id= document_id)
     if document.truck_id != truck.id: 

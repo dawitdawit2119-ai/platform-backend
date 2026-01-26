@@ -20,6 +20,13 @@ get_driver_repo = get_tenant_aware_repository(DriverRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
 
 
+# Allowed document types
+valid_docs = [
+     DocumentTypeEnum.DRIVER_ID,
+     DocumentTypeEnum.DRIVER_LICENSE,
+     DocumentTypeEnum.OTHER,
+]
+
 @router.get("/", response_model=DriverPaginatedResponse)
 def list_drivers(
     page: int = Query(1, ge=1),
@@ -144,6 +151,14 @@ async def upload_document(
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: DriverRepository = Depends(get_driver_repo)
 ):
+    # Validate document type
+    if document_type not in valid_docs:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Document type '{document_type.value}' is not allowed. Allowed types are: {[d.value for d in valid_docs]}",
+            code="INVALID_DOCUMENT_TYPE"
+        )
+
     driver = repo.get(id = id)
     # Validate file and get the extension
     file_ext = validate_extension_from_filename(file.filename)
@@ -204,6 +219,14 @@ async def update_document(
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: DriverRepository = Depends(get_driver_repo)
 ):
+    # --- FAIL FAST: Validate document_type first ---
+    if document_type and document_type not in valid_docs:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Document type '{document_type.value}' is not allowed. Allowed types are: {[d.value for d in valid_docs]}",
+            code="INVALID_DOCUMENT_TYPE"
+        )
+
     driver = repo.get(id = id)
 
     document: Document = repo_document.get(id= document_id)
