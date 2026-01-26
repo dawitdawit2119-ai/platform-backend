@@ -10,6 +10,14 @@ from src.repositories.base_repository import ModelType
 # from src.core.context import get_current_organization_id
 
 
+# NONE DEPENDENCY INJECTION
+def get_instance(
+    repo_cls: Type[BaseRepository[ModelType]]
+) -> BaseRepository[ModelType]:
+    # Create a session internally
+    db: Session = next(get_db())  # get_db() is your generator
+    return repo_cls(db=db, organization_id=None, tenant_enabled=False)
+
 # NONE TENANT AWARE
 def get_repository(
     repo_cls: Type[BaseRepository[ModelType]]
