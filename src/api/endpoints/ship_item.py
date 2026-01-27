@@ -1,5 +1,5 @@
 from decimal import Decimal
-from typing import Optional
+from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
@@ -9,7 +9,7 @@ from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusE
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.truck import TruckTypeEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
-from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
+from src.models.models import Container, Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
@@ -866,3 +866,51 @@ async def delete_ship_item_document(
         raise HTTPException(status_code=404, detail="Document not found or already deleted")
 
     return None  # 204 No Content
+
+
+@router.patch(
+    "/{ship_item_id}/complete",
+    dependencies=[Depends(shipper_only)],
+    status_code=status.HTTP_201_CREATED,
+    summary="Make ship item complete"
+)
+async def complete_ship_item(
+    ship_item_id: int,
+    repo_ship_item_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    repo_container: ContainerRepository = Depends(get_container_repo),
+):
+    
+    ship_item: ShipItem = repo_ship_item.get(id=ship_item_id)
+    containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
+    
+    if ship_item.status != ShipItemStatusEnum.STARTED:
+        raise HTTPException(f"Invalid status")
+
+    for container in containers:
+        if container.is_returning:    
+            if not repo_ship_item_document.exists_ship_item_document(
+                container_id=container.id,
+                ship_item_id=ship_item_id,
+                status=DocumentStatusEnum.APPROVED,
+                document_type=ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT
+            ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT} not fulfiled")
+    
+    if not repo_ship_item_document.exists_ship_item_document(
+        ship_item_id=ship_item_id,
+        status=DocumentStatusEnum.APPROVED,
+        document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY
+        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY} not fulfiled")
+
+    
+    if not repo_ship_item_document.exists_ship_item_document(
+        ship_item_id=ship_item_id,
+        status=DocumentStatusEnum.APPROVED,
+        document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT
+        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT} not fulfiled")
+
+
+    repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
+
+    return None
+

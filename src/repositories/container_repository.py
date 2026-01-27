@@ -1,7 +1,7 @@
 from typing import Dict, List, Optional
 from sqlalchemy import select
 from src.domain.enums.container import ContainerSizeEnum
-from src.models.models import Container
+from src.models.models import Container, ShipItem
 from src.repositories.base_repository import BaseRepository
 from sqlalchemy.orm import selectinload
 from itertools import combinations
@@ -144,3 +144,25 @@ class ContainerRepository(BaseRepository[Container]):
             "twenty_ft_count": len(twenty_ft),
             "forty_ft_count": len(forty_ft),
         }
+
+
+    def get_containers_for_ship_item(
+            self,
+        ship_item_id: int
+    ) -> list[Container]:
+        """
+        Returns all containers linked to the given ship_item_id
+        """
+        stmt = (
+            select(Container)
+            .join(
+                ShipItem.containers.property.secondary,  # ← the association table
+                Container.id == ShipItem.containers.property.secondary.c.container_id
+            )
+            .where(ShipItem.id == ship_item_id)
+            # Optional: eager load if you need other relations later
+            # .options(selectinload(Container.ship_item_documents))
+        )
+
+        result = self.db.execute(stmt)
+        return result.scalars().all()
