@@ -14,6 +14,7 @@ class ShipItemStatusEnum(Enum):
     PRICED = "priced"
     ACCEPTED_BY_SHIPPER = "accepted_by_shipper"
     REJECTED_BY_SHIPPER = "rejected_by_shipper"
+    STARTED = "started" # WHEN Transporter pay comission for assigned ship items
     DELIVERED = "delivered"
 
 
