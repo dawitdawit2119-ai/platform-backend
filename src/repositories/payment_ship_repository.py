@@ -30,11 +30,13 @@ class PaymentShipRepository(BaseRepository[PaymentShip]):
         return self._execute(action)
 
 
-    def get_unpaid_by_payment_ship_and_transporter(
+    def get_by_payment_ship_transporter_with_payment_flag(
         self,
         payment_id: int,
         ship_id: int,
         transporter_id: int,
+        is_paid: bool,
+
     ) -> Optional[PaymentShip]:
         stmt = (
             select(PaymentShip)
@@ -43,7 +45,7 @@ class PaymentShipRepository(BaseRepository[PaymentShip]):
                 PaymentShip.payment_id == payment_id,
                 PaymentShip.ship_id == ship_id,
                 PaymentShip.transporter_id == transporter_id,
-                Payment.paid.is_(False),
+                Payment.paid.is_(is_paid),
             )
         )
 
