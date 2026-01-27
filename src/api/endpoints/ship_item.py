@@ -7,6 +7,7 @@ from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.enums.truck import TruckTypeEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
@@ -495,12 +496,25 @@ def assign_truck(
             code="SHIP_ITEM_RESTRICTED_STATUS")
 
     truck: Truck = truck_repo.get(id=truck_id)
+    #  40ft container requires flatbed truck
+    has_40ft_container = any( 
+       c.container_size == ContainerSizeEnum.FORTY_FEET
+       for c in ship_item.containers
+     )
+
+    if has_40ft_container and truck.truck_type != TruckTypeEnum.FLATBED:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Ship item contains 40ft container(s). Only FLATBED trucks can be assigned.",
+            code="INVALID_TRUCK_TYPE_FOR_CONTAINER",
+    )
+
     if truck.assigend:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Truck already assigend on another ship",
             code="SHIP_ITEM_RESTRICTED_STATUS")
-    
+
     if ship_item.status in RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
