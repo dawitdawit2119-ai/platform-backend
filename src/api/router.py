@@ -18,6 +18,9 @@ from src.api.endpoints import (
     ship_item,
     audit_log,
 )
+from mock import telebirr_mock
+from src.core.settings.env import Environment
+from src.core.settings.settings import settings
 
 # auth dependency
 from src.core.security.dependencies import get_current_user
@@ -39,6 +42,9 @@ api_router.include_router(ship.router, prefix="/ship", tags=["Ship"])
 api_router.include_router(ship.cs_router, prefix="/cs", tags=["CustomerSupport"])
 api_router.include_router(ship.transporter_router, prefix="/ship/transporter", tags=["Ship"])
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"])
+
+if settings.env == Environment.LOCAL:
+    api_router.include_router(telebirr_mock.router, prefix="/telebirr", tags=["TeleBirr-Mock"])
 
 # Protected routes
 protected_router = APIRouter(dependencies=[Depends(get_current_user)])
