@@ -879,6 +879,7 @@ async def complete_ship_item(
     repo_ship_item_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
     repo_container: ContainerRepository = Depends(get_container_repo),
+    repo_ship: ShipRepository = Depends(get_ship_repo),
 ):
     
     ship_item: ShipItem = repo_ship_item.get(id=ship_item_id)
@@ -911,6 +912,8 @@ async def complete_ship_item(
 
 
     repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
+    if repo_ship.are_all_ship_items_in_status(ship_id=ship_item.ship_id, expected_status=ShipItemStatusEnum.DELIVERED):
+        repo_ship.update(id=ship_item.ship_id, obj_in={"status": ShipStatusEnum.COMPLETED})
 
     return None
 
