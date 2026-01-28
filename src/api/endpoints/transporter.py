@@ -201,7 +201,6 @@ def get_paid_shipper_info(
     ship_id: int,
     payment_ship_repo = Depends(get_payment_ship_repo),
     user: dict = Depends(transporter_only),
-    ship_repo = Depends(get_user_aware_ship_repo),
 ):
     payment_ship = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
         payment_id=payment_id,
@@ -217,7 +216,7 @@ def get_paid_shipper_info(
             code="NO_PAID_PAYMENT",
         )
 
-    ship = ship_repo.get(ship_id)
+    ship = payment_ship.ship
     if not ship.shipper:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
