@@ -33,6 +33,7 @@ from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 from src.services.payment import PaymentService
+from src.services.payment_fulfillment_service import PaymentFulfillmentService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -64,9 +65,11 @@ async def lifespan(app: FastAPI):
         sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
         
         payment_service: PaymentService = PaymentService()
+        fulfillment_service = PaymentFulfillmentService()
 
-        payment_service.update_payment_status(request=sqs_message)
-    
+        payment = payment_service.update_payment_status(request=sqs_message)
+        if payment:
+            fulfillment_service.start_ship_items(payment)
         # Your processing logic here
         return {
             "success": True,

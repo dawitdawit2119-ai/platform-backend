@@ -69,7 +69,7 @@ async def create_order(request: CreateOrderRequest):
     # Generate payment URL with mock parameters
     payment_url = (
         f"https://developerportal.ethiotelebirr.et:38443/payment/web/h5/paygate?"
-        f"appid=1450678780160005&merch_code=817540&nonce_str={"nonce_str"}&"
+        f"appid=1450678780160005&merch_code=817540&nonce_str={generate_nonce()}&"
         f"prepay_id={prepay_id}&timestamp={timestamp}&sign_type=SHA256WithRSA&"
         f"sign={generate_mock_signature()}&version=1.0&trade_type=Checkout"
     )

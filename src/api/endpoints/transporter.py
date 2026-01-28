@@ -11,7 +11,7 @@ from src.repositories.dependencies import get_user_aware_repository
 from src.repositories.payment_ship_repository import PaymentShipRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.organization_repository import OrganizationRepository
-from src.api.schemas.transporter import TelebirrOrderCreate
+from src.api.schemas.transporter import TelebirrOrderCreate,ShipperInfoResponse
 from src.api.schemas.generic import GenericCUDResponse
 
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
@@ -124,10 +124,11 @@ def create_order(
     payment_ship_repo=Depends(get_payment_ship_repo),
     user: dict = Depends(transporter_only),
 ):
-    payment_ship = payment_ship_repo.get_unpaid_by_payment_ship_and_transporter(
+    payment_ship = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
         payment_id=order_create.payment_id,
         ship_id=order_create.ship_id,
         transporter_id=user.get("organization_id"),
+        is_paid=False
     )
 
     if not payment_ship:
@@ -190,4 +191,41 @@ def create_order(
         result={
             "payment_url": payment_url,
         },
+    )
+
+
+
+@router.get("/shipper-info", response_model=GenericCUDResponse)
+def get_paid_shipper_info(
+    payment_id: int,
+    ship_id: int,
+    payment_ship_repo = Depends(get_payment_ship_repo),
+    user: dict = Depends(transporter_only),
+):
+    payment_ship = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
+        payment_id=payment_id,
+        ship_id=ship_id,
+        transporter_id=user.get("organization_id"),
+        is_paid=True
+    )
+
+    if not payment_ship:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "No paid payment found for this ship and transporter",
+            code="NO_PAID_PAYMENT",
+        )
+
+    ship = payment_ship.ship
+    if not ship.shipper:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Shipper info not found for this ship",
+            code="NO_SHIPPER_FOUND"
+        )
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Shipper info retrieved successfully",
+        result=ShipperInfoResponse.model_validate(ship.shipper)
     )
