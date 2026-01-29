@@ -1,4 +1,3 @@
-from pydantic import BaseModel, ConfigDict, Field
 from typing import List, Optional
 
 from pydantic import (
@@ -7,6 +6,7 @@ from pydantic import (
     ConfigDict,
     field_validator,
     model_validator,
+    field_serializer
 )
 
 from src.domain.enums.container import (
@@ -16,6 +16,8 @@ from src.domain.enums.container import (
     ContainerStatusEnum
 )
 from src.domain.enums.truck import TruckTypeEnum, TruckAxleTypeEnum
+from src.domain.enums.country import CountryEnum
+
 from src.api.schemas.generic import PaginatedResponse
 
 # JSONB Restricted Schemas
@@ -40,17 +42,27 @@ class ContainerDetails(BaseModel):
 
 
 class ReturnLocationInfo(BaseModel):
-    country: str = Field(..., min_length=2, max_length=100)
+    country: CountryEnum
     city: str = Field(..., min_length=2, max_length=100)
-    port: str = Field(..., min_length=2, max_length=100)
+    port: Optional[str] = Field(None, min_length=2, max_length=100)
     address: str = Field(..., min_length=5, max_length=500)
 
-    @field_validator("country", "city", "port", "address")
+    @field_validator("city", "address", "port")
     @classmethod
-    def not_blank(cls, v: str) -> str:
-        if not v.strip():
+    def not_blank(cls, v):
+        if v is not None and not v.strip():
             raise ValueError("Field cannot be empty")
         return v
+
+    @model_validator(mode="after")
+    def validate_port_by_country(self):
+        if self.country == CountryEnum.DJIBOUTI and not self.port:
+            raise ValueError("port is required when country is Djibouti")
+        return self
+
+    @field_serializer("country")
+    def serialize_country(self, v: CountryEnum):
+        return v.value
 
 # Create
 
