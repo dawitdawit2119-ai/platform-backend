@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Payment Receipt</title>
+    <link rel="stylesheet" href="{{ styles_path }}">
+</head>
+<body>
+    <div class="container">
+        <header class="header">
+            <div class="logo-section">
+                <img src="{{ logo_path }}" alt="Company Logo" class="logo">
+                <h1>Payment Receipt</h1>
+            </div>
+            <div class="receipt-info">
+                <h2>Receipt #{{ receipt_number }}</h2>
+                <p><strong>Date:</strong> {{ generated_at.strftime('%B %d, %Y') }}</p>
+            </div>
+        </header>
+
+        <section class="payment-details">
+            <h3>Payment Information</h3>
+            <div class="info-grid">
+                <div class="info-item">
+                    <label>Transaction ID:</label>
+                    <span>{{ transaction_receipt }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Payment Method:</label>
+                    <span>{{ payment_method | title }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Payment Type:</label>
+                    <span>{{ payment_type | title }}</span>
+                </div>
+                <div class="info-item">
+                    <label>Payment Date:</label>
+                    <span>{{ payment_date.strftime('%B %d, %Y %H:%M') }}</span>
+                </div>
+            </div>
+        </section>
+
+        <section class="ship-items">
+            <h3>Shipment Items</h3>
+            <table class="items-table">
+                <thead>
+                    <tr>
+                        <th>Ship Item ID</th>
+                        <th>Origin</th>
+                        <th>Destination</th>
+                        <th>Containers</th>
+                        <th>Amount</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for item in items %}
+                    <tr>
+                        <td>#{{ item.ship_item_id }}</td>
+                        <td>{{ item.origin }}</td>
+                        <td>{{ item.destination }}</td>
+                        <td>
+                            {% if item.containers %}
+                                {% for container in item.containers %}
+                                    <div class="container-info">
+                                        {{ container.container_number }}<br>
+                                        <small>{{ container.type }} - {{ container.size }}</small>
+                                    </div>
+                                {% endfor %}
+                            {% else %}
+                                No containers
+                            {% endif %}
+                        </td>
+                        <td class="amount">{{ item.computed_price | round(2) }} ETB</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+
+        <section class="totals">
+            <div class="totals-grid">
+                <div class="total-item">
+                    <label>Subtotal:</label>
+                    <span>{{ totals.subtotal | round(2) }} ETB</span>
+                </div>
+                <div class="total-item">
+                    <label>VAT (15%):</label>
+                    <span>{{ totals.vat | round(2) }} ETB</span>
+                </div>
+                <div class="total-item grand-total">
+                    <label>Total Amount:</label>
+                    <span>{{ totals.total | round(2) }} ETB</span>
+                </div>
+            </div>
+        </section>
+
+        <footer class="footer">
+            <div class="footer-content">
+                <p><strong>Payment Status:</strong> <span class="status-paid">PAID</span></p>
+                <p class="thank-you">Thank you for your business!</p>
+                <p class="generated-note">This receipt was automatically generated on {{ generated_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
+            </div>
+            <div class="stamp-section">
+                {% if stamp_path %}
+                <img src="{{ stamp_path }}" alt="Company Stamp" class="stamp">
+                {% endif %}
+            </div>
+        </footer>
+    </div>
+</body>
+</html>

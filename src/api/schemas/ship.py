@@ -85,9 +85,9 @@ class ShipResponse(BaseModel):
     destination: LocationEnum
     pickup_date: datetime
     delivery_date: datetime
-    pickup_facility: Optional[FacilityDetails]
-    delivery_facility: Optional[FacilityDetails]
-    shipment_details: Optional[ShipmentDetails]
+    pickup_facility: Optional[FacilityDetailsResponse]
+    delivery_facility: Optional[FacilityDetailsResponse]
+    shipment_details: Optional[ShipmentDetailsResponse]
     status: ShipStatusEnum
 
     model_config = ConfigDict(from_attributes=True)
