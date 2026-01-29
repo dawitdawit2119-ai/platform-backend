@@ -1,8 +1,8 @@
 from datetime import datetime, date
 from decimal import Decimal
 import uuid
-from typing import Optional
-from sqlalchemy import JSON, UUID, Numeric, String
+from typing import Any, Optional
+from sqlalchemy import DOUBLE_PRECISION, JSON, UUID, Numeric, String
 from src.core.db.session import Base
 from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -10,7 +10,9 @@ from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.dialects.postgresql import JSONB
 
 from sqlalchemy import Enum as SAEnum
-
+from geoalchemy2 import Geometry
+from geoalchemy2.elements import WKTElement
+from geoalchemy2.shape import to_shape
 from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum, ShipDocumentTypeEnum
 from src.domain.enums.driver import DriverStatusEnum
 from src.domain.enums.organization import OrganizationTypeEnum
@@ -22,7 +24,7 @@ from src.domain.enums.location import  LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum,ShipItemStatusEnum
 from src.domain.enums.payment import PaymentTypeEnum,PaymentMethodEnum
-
+from src.api.schemas.location_log import LatLng
 class AuditMixin:
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -150,7 +152,6 @@ class ShipItem(Base, AuditMixin, TenantMixin):
     driver = relationship("Driver")
     transporter = relationship("Organization", foreign_keys=[transporter_id])
     ship_item_documents = relationship("ShipItemDocument", back_populates="ship_item")
-    location_logs = relationship("LocationLog", back_populates="ship_item")
     payment_id: Mapped[Optional[int]] = mapped_column(Integer,ForeignKey("payment.id"),nullable=True)
     payment = relationship("Payment", back_populates="ship_items")
     containers = relationship("Container",secondary="ship_item_container")
@@ -223,12 +224,52 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     container = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
 
 
-class LocationLog(Base, AuditMixin, TenantMixin):
+class LocationLog(Base, AuditMixin):
     __tablename__ = "location_log"
-    ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
-    ship_item = relationship("ShipItem", back_populates="location_logs")
 
+    truck_id: Mapped[int] = mapped_column(Integer, ForeignKey("truck.id"), nullable=False)
+    truck = relationship("Truck", back_populates="location_logs")
+    device_id: Mapped[str] = mapped_column(nullable=False)  # GPS51 device unique id
+    # ──────────────────────────────
+    # Geographic location
+    # ──────────────────────────────
+    latitude: Mapped[float] = mapped_column(DOUBLE_PRECISION, nullable=False)
+    longitude: Mapped[float] = mapped_column(DOUBLE_PRECISION, nullable=False)
+    _coords_raw: Mapped[Any] = mapped_column("coords", Geometry("POINT", srid=4326), nullable=False)  # PostGIS point
 
+    # ──────────────────────────────
+    # Movement information
+    # ──────────────────────────────
+    speed: Mapped[Optional[float]] = mapped_column(DOUBLE_PRECISION)  # m/s reported by device
+    direction: Mapped[Optional[int]] = mapped_column(Integer)         # 0–360 heading
+    is_moving: Mapped[bool] = mapped_column(Boolean, nullable=False)  # moving vs stationary
+    accuracy_radius: Mapped[Optional[int]] = mapped_column(Integer)   # meters accuracy
+    parking: Mapped[Optional[bool]] = mapped_column(Boolean)          # parking state
+    park_duration: Mapped[Optional[int]] = mapped_column(Integer)     # seconds parked
+    total_distance: Mapped[Optional[int]] = mapped_column(Integer)    # meters (device total)
+
+    # ──────────────────────────────
+    # Time fields
+    # ──────────────────────────────
+    gps_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)  # device timestamp
+    server_arrived_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # server receive time
+    update_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # provider update time
+    valid_position_time: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True))  # GPS fix time
+    # ──────────────────────────────
+    # Raw provider payload
+    # ──────────────────────────────
+    raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)  # raw GPS51 payload
+
+    @property
+    def coords(self) -> LatLng:
+        geom = to_shape(self._coords_raw)
+        return LatLng(latitude=geom.y, longitude=geom.x)
+
+    @coords.setter
+    def coords(self, value: LatLng | dict[str, float]) -> None:
+        lat = value.latitude if isinstance(value, LatLng) else value["latitude"]
+        lon = value.longitude if isinstance(value, LatLng) else value["longitude"]
+        self._coords_raw = WKTElement(f"POINT({lon} {lat})", srid=4326)
 
 class Payment(Base, AuditMixin, TenantMixin):
     __tablename__ = "payment"
@@ -314,6 +355,8 @@ class Truck(Base, AuditMixin, TenantMixin):
     gps_device_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("gps_device.id"))
     gps_device = relationship("GPSDevice", foreign_keys=[gps_device_id], uselist=False)
     documents = relationship("Document", back_populates="truck")
+    location_logs = relationship("LocationLog", back_populates="truck")
+
 
 
 class Driver(Base, AuditMixin, TenantMixin):
