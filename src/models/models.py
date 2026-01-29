@@ -229,7 +229,7 @@ class LocationLog(Base, AuditMixin):
 
     truck_id: Mapped[int] = mapped_column(Integer, ForeignKey("truck.id"), nullable=False)
     truck = relationship("Truck", back_populates="location_logs")
-    device_id: Mapped[str] = mapped_column(nullable=False)  # GPS51 device unique id
+    device_id: Mapped[str] = mapped_column(String(255), nullable=False)  # GPS51 device unique id
     # ──────────────────────────────
     # Geographic location
     # ──────────────────────────────
