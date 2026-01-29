@@ -1,5 +1,8 @@
+import asyncio
 from contextlib import asynccontextmanager
+import json
 from pathlib import Path
+from typing import Any, Dict
 
 from fastapi import FastAPI, HTTPException
 from fastapi.exceptions import RequestValidationError
@@ -7,6 +10,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from src.aws_sqs_client.schema import SQSMessageConsume
+from src.aws_sqs_client.sqs_client import SQSClient, SQSMessage
+from src.aws_sqs_client.sqs_processor import SQSProcessor
 from src.core.db.migrations import run_migrations
 from src.core.db.session import SessionLocal
 from src.core.exception.database_exceptions import DatabaseException
@@ -26,22 +32,66 @@ from src.core.settings.settings import settings
 from src.middlewares.request_logging import RequestLoggingMiddleware
 from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
+from src.services.payment import PaymentService
+from src.services.payment_fulfillment_service import PaymentFulfillmentService
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     Run database migrations during application startup.
     Note: For asynchronous engines, you need specific async handling in env.py.
-    """
+    """    
     run_migrations()
     db = SessionLocal()
     try:
         register_admin(db)
     finally:
         db.close()
+
+        # Start background processor
+    sqs_client = SQSClient()
+    await sqs_client.connect()
+    
+    # async def message_handler(message: SQSMessageConsume) -> Dict[str, Any]:
+    #     """Your message processing logic"""
+    #     print(f"Processing message: {message}")
+    #     # Your business logic here
+    #     return {"status": "processed", "message": message}
+
+    async def message_handler(message: str) -> Dict[str, Any]:
+        """Changed signature - now accepts SQSMessageConsume"""
+        # Access structured message properties
+
+        sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
+        
+        payment_service: PaymentService = PaymentService()
+        fulfillment_service = PaymentFulfillmentService()
+
+        payment = payment_service.update_payment_status(request=sqs_message)
+        if payment:
+            fulfillment_service.start_ship_items(payment)
+        # Your processing logic here
+        return {
+            "success": True,
+            "message_id": sqs_message.shi,
+            "should_delete": True
+        }
+    
+    global _processor
+    _processor = SQSProcessor(sqs_client, message_handler)
+    
+    # Start consumer in background
+    consumer_task = asyncio.create_task(_processor.start_consuming())
+    
     yield
     # Code after yield runs during application shutdown (optional)
 
+    # Shutdown
+    # logger.info("Shutting down...")
+    if _processor:
+        await _processor.stop()
+    consumer_task.cancel()
+    await sqs_client.close()
 
 app = FastAPI(
     title="Platform Backend API",
