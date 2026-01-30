@@ -5,6 +5,7 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
+from src.domain.enums.organization import OrganizationTypeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.truck import TruckTypeEnum
@@ -12,6 +13,7 @@ from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Container, Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
+from src.repositories.organization_repository import OrganizationRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.ship_item_document_repository import ShipItemDocumentRepository
 from src.repositories.ship_item_repository import ShipItemRepository
@@ -24,6 +26,7 @@ from src.repositories.document_repository import DocumentRepository
 
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
+from src.validation.ship_item import validate_create
 router = APIRouter()
 
 
@@ -34,7 +37,7 @@ get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 get_ship_repo = get_user_aware_repository(ShipRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
-
+get_organization_repo = get_user_aware_repository(OrganizationRepository)
 
 # restricted statuses
 RESTRICTED_STATUSES = [
@@ -249,57 +252,36 @@ def create_ship_item(
     payload: ShipItemCreate,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
-    ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
-    ship_repo: ShipRepository = Depends(get_ship_repo)
+    # ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    orgainzation_repo: OrganizationRepository = Depends(get_organization_repo)
 ):
-    data = payload.model_dump()
-    container_ids = data.pop("container_ids", [])
-    organization_id = ship_repo.get_organization_id_by_ship_id(payload.ship_id)
-    data["organization_id"] = organization_id  # attach before create
+    
+    transporter = orgainzation_repo.get_by_id_and_type(id=payload.transporter_id, type=OrganizationTypeEnum.TRANSPORTER)
+    containers: List[Container] = container_repo.get_by_ids(ids=payload.container_ids)
+    validate_create(data = payload, containers = containers, 
+                    assigned_container_exisits = repo.validate_containers_not_assigned(container_ids=payload.container_ids))
+    
+    has_returning_container: bool = any(c.is_returning for c in containers)
 
-    # --- Validation: 1 or 2 containers only ---
-    if not (1 <= len(container_ids) <= 2):
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "You must provide 1 or 2 container IDs only",
-            code="INVALID_CONTAINER_COUNT"
-        )
-
-    # --- Fetch containers from DB ---
-    containers = []
-    for cid in container_ids:
-        container = container_repo.get(cid)
-        containers.append(container)
-
-    # --- Rule: if 2 containers, both must be 20ft ---
-    if len(containers) == 2:
-        for c in containers:
-            if c.container_size != ContainerSizeEnum.TWENTY_FEET:
-                raise CustomHTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    "If sending 2 containers, both must be 20ft",
-                    code="INVALID_CONTAINER_SIZE"
-                )
-
-
-    # -------------------------------------------------
-    # Returning logic 
-    # -------------------------------------------------
-    has_returning_container = any(c.is_returning for c in containers)
-
-    if has_returning_container:
-        data["computed_price"] += RETURNING_FEE
-        data["returning_price"] = RETURNING_FEE
-
-    # --- Create ShipItem ---
-    ship_item = repo.create(data)
-
-    # --- Associate containers via create() ---
-    for container in containers:
-        ship_item_container_repo.create({
-            "ship_item_id": ship_item.id,
-            "container_id": container.id
-        })
+    ship_item = ShipItem(
+        ship_id=payload.ship_id,
+        truck_id=None,
+        driver_id=None,
+        # transporter_id=payload.transporter_id,
+        payment_id=None,
+        computed_price= payload.computed_price if not has_returning_container else payload.computed_price + RETURNING_FEE,
+        returning_price= None if not has_returning_container else payload.computed_price + RETURNING_FEE,
+        currency="ETB",
+        status=ShipItemStatusEnum.CREATED,
+        organization_id = ship_repo.get_organization_id_by_ship_id(payload.ship_id)
+    )
+    
+    # data = payload.model_dump()
+    # ship_item = repo.create(data)
+    ship_item.transporter = transporter
+    ship_item.containers = containers
+    ship_item = repo.create_ship_item(ship_item=ship_item)
 
     return GenericCUDResponse(
         status=True,
