@@ -1,5 +1,6 @@
 from typing import Optional, List
 from sqlalchemy import select
+from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.models.models import Ship, ShipItem
 from src.repositories.base_repository import BaseRepository
 from sqlalchemy.orm import selectinload, with_loader_criteria
@@ -111,3 +112,24 @@ class ShipRepository(BaseRepository[Ship]):
         def action():
             return self.db.execute(stmt).scalars().one()
         return self._execute(action)
+
+
+
+    def are_all_ship_items_in_status(
+        self,
+        ship_id: int,
+        expected_status: ShipItemStatusEnum,
+    ) -> bool:
+        """
+        Generic helper to check if all ship items have the given status.
+        """
+        mismatch_exists = (
+            self.db.query(ShipItem.id)
+            .filter(
+                ShipItem.ship_id == ship_id,
+                ShipItem.status != expected_status
+            )
+            .first()
+        )
+
+        return mismatch_exists is None
