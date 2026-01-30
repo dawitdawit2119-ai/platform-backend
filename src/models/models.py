@@ -168,7 +168,7 @@ class ShipItemContainer(Base,AuditMixin):
     __tablename__ = "ship_item_container"
 
     ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"))
-    container_id: Mapped[int] = mapped_column(Integer, ForeignKey("container.id"))
+    container_id: Mapped[int] = mapped_column(Integer, ForeignKey("container.id"), unique=True)
 
 
 class ShipDocument(Base, AuditMixin):
