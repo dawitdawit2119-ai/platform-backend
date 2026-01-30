@@ -1,14 +1,17 @@
 import asyncio
+import base64
 from contextlib import asynccontextmanager
 import json
 from pathlib import Path
 from typing import Any, Dict
-
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.staticfiles import StaticFiles
+from fastapi.openapi.utils import get_openapi
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+import secrets
 
 from src.aws_sqs_client.schema import SQSMessageConsume
 from src.aws_sqs_client.sqs_client import SQSClient, SQSMessage
@@ -16,8 +19,6 @@ from src.aws_sqs_client.sqs_processor import SQSProcessor
 from src.core.db.migrations import run_migrations
 from src.core.db.session import SessionLocal
 from src.core.exception.database_exceptions import DatabaseException
-from src.middlewares.request_logging import RequestLoggingMiddleware
-from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.api.router import api_router
 from src.core.exceptions import (
     CustomHTTPException,
@@ -34,6 +35,8 @@ from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 from src.services.payment import PaymentService
 from src.services.payment_fulfillment_service import PaymentFulfillmentService
+
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -97,76 +100,147 @@ app = FastAPI(
     title="Platform Backend API",
     description="Platform Backend API",
     version="1.0.0",
-    lifespan=lifespan
+    lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None
 )
 
 
-# if use_local_swagger:
-#     app.mount("/static/swagger", StaticFiles(directory=SWAGGER_DIR), name="swagger")
-if settings.env in (Environment.DEV, Environment.LOCAL):
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "https://dev-transporter.wetruck.ai",
-            "https://dev-shipper.wetruck.ai",
-            "https://dev-driver.wetruck.ai",
-            "https://dev-bd.wetruck.ai",
-            "http://dev.web.wetruck.ai:8991",
-            "http://dev.web.wetruck.ai:8992",
-            "http://dev.web.wetruck.ai:8993",
-            "http://dev.web.wetruck.ai:8994",
-            "http://localhost:8991",
-            "http://dev.web.wetruck.ai:8991",
-            "http://127.0.0.1:8000",
-            "http://localhost:8992",
-            "http://localhost:8993",
-            "http://localhost:8994",
-            "http://localhost:5173",
-            "http://localhost:3000",      # ✅ Add this - Next.js dev server
-            "http://127.0.0.1:3000",
-            "http://localhost:3001",      # ✅ Add this - Next.js dev server
-            "http://127.0.0.1:3001",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+
+# ============================================================================
+# Middleware for Basic Auth (Simpler approach)
+# ============================================================================
+
+@app.middleware("http")
+async def basic_auth_middleware(request: Request, call_next):
+    """Middleware to handle Basic Authentication for Swagger endpoints"""
+    # Only protect Swagger endpoints when enabled
+    if settings.env != Environment.LOCAL and request.url.path in ["/docs", "/redoc", "/openapi.json"]:
+        # Check for Authorization header
+        auth_header = request.headers.get("Authorization")
+        
+        if not auth_header or not auth_header.startswith("Basic "):
+            # Return 401 with WWW-Authenticate header
+            return Response(
+                content="Authentication required",
+                status_code=401,
+                headers={
+                    "WWW-Authenticate": 'Basic realm="Swagger UI"',
+                    "Cache-Control": "no-cache, no-store, must-revalidate",
+                    "Pragma": "no-cache",
+                    "Expires": "0"
+                }
+            )
+        
+        # Extract and verify credentials
+        try:
+            encoded_credentials = auth_header.split(" ")[1]
+            decoded_credentials = base64.b64decode(encoded_credentials).decode("utf-8")
+            username, password = decoded_credentials.split(":", 1)
+            
+            correct_username = secrets.compare_digest(username, settings.swagger_username)
+            correct_password = secrets.compare_digest(password, settings.swagger_password)
+            
+            if not (correct_username and correct_password):
+                return Response(
+                    content="Invalid credentials",
+                    status_code=401,
+                    headers={
+                        "WWW-Authenticate": 'Basic realm="Swagger UI"',
+                        "Cache-Control": "no-cache, no-store, must-revalidate"
+                    }
+                )
+        except Exception:
+            return Response(
+                content="Invalid authentication",
+                status_code=401,
+                headers={
+                    "WWW-Authenticate": 'Basic realm="Swagger UI"',
+                    "Cache-Control": "no-cache, no-store, must-revalidate"
+                }
+            )
+    
+    return await call_next(request)
+
+# ============================================================================
+# Swagger Documentation Endpoints
+# ============================================================================
+
+@app.get("/docs", include_in_schema=False)
+async def get_swagger_ui():
+    """Swagger UI (protected by middleware)"""
+    return get_swagger_ui_html(
+        openapi_url="/openapi.json",
+        title="Platform Backend API - Swagger UI",
+        swagger_js_url="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui-bundle.js",
+        swagger_css_url="https://unpkg.com/swagger-ui-dist@5.9.0/swagger-ui.css",
     )
 
-elif settings.env == Environment.PROD:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "https://transporter.wetruck.ai",
-            "https://shipper.wetruck.ai",
-            "https://driver.wetruck.ai",
-            "https://bd.wetruck.ai",
-            "https://www.wetruck.ai",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+@app.get("/redoc", include_in_schema=False)
+async def get_redoc_ui():
+    """ReDoc UI (protected by middleware)"""
+    return get_redoc_html(
+        openapi_url="/openapi.json",
+        title="Platform Backend API - ReDoc",
+        redoc_js_url="https://unpkg.com/redoc@next/bundles/redoc.standalone.js",
     )
 
-else:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[
-            "https://www.wetruck.ai",
-            "http://dev.web.wetruck.ai",
-            "http://dev.web.wetruck.ai:8991",
-            "http://dev.web.wetruck.ai:3000",
-            "http://localhost:8991",
-            "http://localhost:8992",
-            "http://localhost:8993",
-            "http://localhost:3000",
-        ],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+def custom_openapi():
+    """Generate OpenAPI schema"""
+    if app.openapi_schema:
+        return app.openapi_schema
+    
+    # Generate the base schema
+    openapi_schema = get_openapi(
+        title="Platform Backend API",
+        version="1.0.0",
+        description="Platform Backend API Documentation",
+        routes=app.routes,
     )
+    
+    # Add Bearer token security scheme for API endpoints
+    openapi_schema.setdefault("components", {}).setdefault("securitySchemes", {})
+    openapi_schema["components"]["securitySchemes"]["Bearer"] = {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+    }
+    
+    # Apply security globally
+    openapi_schema["security"] = [{"Bearer": []}]
+    
+    app.openapi_schema = openapi_schema
+    return app.openapi_schema
+
+app.openapi = custom_openapi
+
+@app.get("/openapi.json", include_in_schema=False)
+async def get_openapi_json():
+    """OpenAPI JSON (protected by middleware)"""
+    return app.openapi()
+
+# ============================================================================
+# Other Middleware
+# ============================================================================
+
+
+
+
+
+
+
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+    expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+)
+
+
 
 # -------------------------
 # Middleware
