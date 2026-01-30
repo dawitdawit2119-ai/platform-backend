@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, model_validator
 from src.core.settings.env import Environment
@@ -41,7 +41,10 @@ class Settings(BaseSettings):
     SQS_WAIT_TIME_SECONDS: int = 20
     SQS_MAX_NUMBER_OF_MESSAGES: int = 10
 
-    model_config = SettingsConfigDict(env_file=".env")
+    cors_origins: List[str] 
+    swagger_password: str 
+    swagger_username: str
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8",)
 
 
 settings = Settings()
