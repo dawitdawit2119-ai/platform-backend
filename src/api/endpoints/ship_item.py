@@ -5,6 +5,7 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
+from src.domain.enums.organization import OrganizationTypeEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.truck import TruckTypeEnum
@@ -12,6 +13,7 @@ from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Container, Driver, ShipItem, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
+from src.repositories.organization_repository import OrganizationRepository
 from src.repositories.ship_item_container_repository import ShipItemContainerRepository
 from src.repositories.ship_item_document_repository import ShipItemDocumentRepository
 from src.repositories.ship_item_repository import ShipItemRepository
@@ -35,7 +37,7 @@ get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 get_ship_repo = get_user_aware_repository(ShipRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
-
+get_organization_repo = get_user_aware_repository(OrganizationRepository)
 
 # restricted statuses
 RESTRICTED_STATUSES = [
@@ -251,9 +253,11 @@ def create_ship_item(
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
     # ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
-    ship_repo: ShipRepository = Depends(get_ship_repo)
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    orgainzation_repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     
+    transporter = orgainzation_repo.get_by_id_and_type(id=payload.transporter_id, type=OrganizationTypeEnum.TRANSPORTER)
     containers: List[Container] = container_repo.get_by_ids(ids=payload.container_ids)
     validate_create(data = payload, containers = containers, 
                     assigned_container_exisits = repo.validate_containers_not_assigned(container_ids=payload.container_ids))
@@ -264,7 +268,7 @@ def create_ship_item(
         ship_id=payload.ship_id,
         truck_id=None,
         driver_id=None,
-        transporter_id=payload.transporter_id,
+        # transporter_id=payload.transporter_id,
         payment_id=None,
         computed_price= payload.computed_price if not has_returning_container else payload.computed_price + RETURNING_FEE,
         returning_price= None if not has_returning_container else payload.computed_price + RETURNING_FEE,
@@ -273,9 +277,10 @@ def create_ship_item(
         organization_id = ship_repo.get_organization_id_by_ship_id(payload.ship_id)
     )
     
-    data = payload.model_dump()
-    ship_item = repo.create(data)
-
+    # data = payload.model_dump()
+    # ship_item = repo.create(data)
+    ship_item.transporter = transporter
+    ship_item.containers = containers
     ship_item = repo.create_ship_item(ship_item=ship_item)
 
     return GenericCUDResponse(

@@ -28,26 +28,26 @@ def validate_create(
     Raises:
         CustomHTTPException on validation failure
     """
-    if (1 <= len(data.container_ids) <= 2):
+    if len(data.container_ids) not in (1, 2):
         raise CustomHTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You must provide 1 or 2 container IDs only.",
+            message="No selected containers",
             code="INVALID_CONTAINER_COUNT"
         )
-    
+
     if len(containers) == 2:
         for c in containers:
             if c.container_size != ContainerSizeEnum.TWENTY_FEET:
                 raise CustomHTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    "If sending 2 containers, both must be 20ft",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    message="For two container both must be 20ft",
                     code="INVALID_CONTAINER_SIZE"
                 )
     
     if assigned_container_exisits:
         raise CustomHTTPException(
-                    status.HTTP_400_BAD_REQUEST,
-                    "Container is already assigned",
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    message="Container already assigned",
                     code="ALREADY_ASSIGNED_CONTAINER"
                 )
 

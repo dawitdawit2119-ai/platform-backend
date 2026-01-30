@@ -2,9 +2,8 @@ from collections import defaultdict
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
-
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.container import ContainerPaginatedResponse
 from src.api.schemas.payment import PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.domain.enums.container import ContainerStatusEnum
@@ -49,6 +48,7 @@ get_ship_document_repo = get_tenant_aware_repository(ShipDocumentRepository)
 
 # For cs routes
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
+
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
@@ -295,6 +295,35 @@ def assign_containers_to_ship(
         result=None
     )
 
+@router.get("/{ship_id}/containers", response_model=ContainerPaginatedResponse)
+def get_ship_containers_shipper(
+    ship_id: int, 
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    assigned_on_ship_item: Optional[bool] = Query(None),
+    repo: ShipRepository = Depends(get_user_aware_ship_repo),
+    repo_ship: ShipRepository = Depends(get_ship_repo),
+):
+    repo_ship.get(id=ship_id)
+    items, total, page, per_page, pages = repo.get_containers_for_ship(ship_id=ship_id, page=page, per_page=per_page, 
+                                                                       assigned=assigned_on_ship_item)
+    return ContainerPaginatedResponse(status=True, message="Containers fetched successfully", items=items, total=total, 
+                                      page=page, pages=pages, per_page=per_page)
+
+@cs_router.get("/ship/{ship_id}/containers", response_model=ContainerPaginatedResponse)
+def get_ship_containers_cs(
+    ship_id: int,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    assigned_on_ship_item: Optional[bool] = Query(None),
+    repo: ShipRepository = Depends(get_user_aware_ship_repo),
+):
+    repo.get(id=ship_id)
+    items, total, page, per_page, pages = repo.get_containers_for_ship( ship_id=ship_id, page=page, per_page=per_page,
+                                                                        assigned=assigned_on_ship_item)
+    return ContainerPaginatedResponse(status=True, message="Containers fetched successfully", items=items, total=total, 
+                                      page=page, pages=pages, per_page=per_page)
+    
 
 @router.delete("/{ship_id}/containers/{container_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_container_from_ship(
