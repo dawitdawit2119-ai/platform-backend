@@ -24,13 +24,12 @@ class Settings(BaseSettings):
     mail_username: str
     mail_password: str
     mail_from: str
-    database_url:str = ""
+    database_url: str = ""
     mail_port: int
     mail_server: str
     otp_validity_minutes: int = 60
     enable_auto_migration: bool = False
     require_captcha: bool = True
-    database_url:str=""
     company_name: str
     telebirr_integration_url: str = ""
 
@@ -44,7 +43,7 @@ class Settings(BaseSettings):
     cors_origins: List[str] 
     swagger_password: str 
     swagger_username: str
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8",)
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra='allow')
 
 
 settings = Settings()

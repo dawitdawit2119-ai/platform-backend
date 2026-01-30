@@ -168,6 +168,7 @@ def list_ships_for_cs(
 
 
     items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+    pages = max(pages, 1)  # Ensure pages is at least 1
 
     return ShipPaginatedResponse(
         status=True,
@@ -326,6 +327,7 @@ def list_assigned_ship_for_transporter(
     repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
 ):
     items, total, page, per_page, pages = repo.list_ships_by_transporter(transporter_id=organization_id, page=page, per_page=per_page)
+    pages = max(pages, 1)  # Ensure pages is at least 1
 
     return ShipTransporterPaginatedResponse(
         status=True,
