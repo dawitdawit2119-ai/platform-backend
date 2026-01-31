@@ -111,6 +111,7 @@ class ShipperUser(Base):
 
 class Ship(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship"
+    tracking_number: Mapped[str] = mapped_column(String(32),nullable=False,unique=True)
     shipper_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
     origin: Mapped[LocationEnum] = mapped_column(
         SAEnum(LocationEnum, native_enum=False, length=100),
