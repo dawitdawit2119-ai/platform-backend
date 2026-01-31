@@ -20,24 +20,37 @@
         </header>
 
         <section class="payment-details">
-            <h3>Payment Information</h3>
-            <div class="info-grid">
-                <div class="info-item">
-                    <label>Transaction ID:</label>
-                    <span>{{ transaction_receipt }}</span>
+            <div class="payment-and-stamp">
+                <div class="payment-info">
+                    <h3>Payment Information</h3>
+                    <div class="payment-card">
+                        <div class="payment-row">
+                            <div class="payment-field">
+                                <small class="field-label">Transaction ID</small>
+                                <span class="field-value">{{ transaction_receipt }}</span>
+                            </div>
+                            <div class="payment-field">
+                                <small class="field-label">Payment Method</small>
+                                <span class="field-value">{{ payment_method | title }}</span>
+                            </div>
+                        </div>
+                        <div class="payment-row">
+                            <div class="payment-field">
+                                <small class="field-label">Payment Type</small>
+                                <span class="field-value">{{ payment_type | title }}</span>
+                            </div>
+                            <div class="payment-field">
+                                <small class="field-label">Payment Date</small>
+                                <span class="field-value">{{ payment_date.strftime('%B %d, %Y %H:%M') }}</span>
+                            </div>
+                        </div>
+                    </div>
                 </div>
-                <div class="info-item">
-                    <label>Payment Method:</label>
-                    <span>{{ payment_method | title }}</span>
+                {% if stamp_path %}
+                <div class="stamp-container">
+                    <img src="{{ stamp_path }}" alt="Company Stamp" class="stamp">
                 </div>
-                <div class="info-item">
-                    <label>Payment Type:</label>
-                    <span>{{ payment_type | title }}</span>
-                </div>
-                <div class="info-item">
-                    <label>Payment Date:</label>
-                    <span>{{ payment_date.strftime('%B %d, %Y %H:%M') }}</span>
-                </div>
+                {% endif %}
             </div>
         </section>
 
@@ -71,7 +84,7 @@
                                 No containers
                             {% endif %}
                         </td>
-                        <td class="amount">{{ item.computed_price | round(2) }} ETB</td>
+                        <td class="amount">{{ "{:,.2f}".format(item.computed_price) }} ETB</td>
                     </tr>
                     {% endfor %}
                 </tbody>
@@ -82,15 +95,15 @@
             <div class="totals-grid">
                 <div class="total-item">
                     <label>Subtotal:</label>
-                    <span>{{ totals.subtotal | round(2) }} ETB</span>
+                    <span>{{ "{:,.2f}".format(totals.subtotal) }} ETB</span>
                 </div>
                 <div class="total-item">
                     <label>VAT (15%):</label>
-                    <span>{{ totals.vat | round(2) }} ETB</span>
+                    <span>{{ "{:,.2f}".format(totals.vat) }} ETB</span>
                 </div>
                 <div class="total-item grand-total">
                     <label>Total Amount:</label>
-                    <span>{{ totals.total | round(2) }} ETB</span>
+                    <span>{{ "{:,.2f}".format(totals.subtotal + totals.vat) }} ETB</span>
                 </div>
             </div>
         </section>
@@ -100,11 +113,6 @@
                 <p><strong>Payment Status:</strong> <span class="status-paid">PAID</span></p>
                 <p class="thank-you">Thank you for your business!</p>
                 <p class="generated-note">This receipt was automatically generated on {{ generated_at.strftime('%B %d, %Y at %I:%M %p') }}</p>
-            </div>
-            <div class="stamp-section">
-                {% if stamp_path %}
-                <img src="{{ stamp_path }}" alt="Company Stamp" class="stamp">
-                {% endif %}
             </div>
         </footer>
     </div>
