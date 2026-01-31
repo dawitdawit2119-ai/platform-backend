@@ -221,8 +221,18 @@ def create_comprehensive_seed_data():
             gross_weight=Decimal(f"{random.randint(1000, 30000)}.{random.randint(0, 99)}"),
             gross_weight_unit=ContainerWeightUnitEnum.KG,
             tare_weight=Decimal(f"{random.randint(2000, 5000)}.{random.randint(0, 99)}"),
-            container_details={"seal_number": f"SEAL-{i+1:06d}", "condition": "Good"},
-            return_location_info={"facility": "Depot A", "address": "Addis Ababa"},
+            container_details={
+                "commodity": ["Electronics", "Textiles", "Machinery", "Food"][i % 4],
+                "instruction": f"Handle with care - Container {i+1}",
+                "seal_number": f"SEAL-{i+1:06d}", 
+                "condition": "Good"
+            },
+            return_location_info={
+                "country": "Ethiopia",
+                "city": "Addis Ababa",
+                "facility": f"Depot {chr(65 + i % 26)}",
+                "address": f"Address {i+1}, Addis Ababa"
+            },
             sequencing_priority=random.randint(1, 10),
             recommended_truck_type=random.choice(truck_types),
             recommended_axle_type=random.choice([TruckAxleTypeEnum.SINGLE, TruckAxleTypeEnum.DOUBLE]),

@@ -668,6 +668,7 @@ async def upload_ship_item_document(
     
     # Validate container and document type rules
     if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT and container_id:
+        
         # For container-level interchange documents, validate container
         try:
             # Use direct database access to bypass repository tenant filtering
