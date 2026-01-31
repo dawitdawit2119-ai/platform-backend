@@ -62,6 +62,15 @@ class ShipItemUpdate(BaseModel):
     #             raise ValueError("container_ids must contain only positive integers")
     #     return v
 
+    @field_validator("computed_price")
+    @classmethod
+    def validate_computed_price(cls, v, info):
+        container_ids = info.data.get("container_ids")
+        if container_ids and v is None:
+            raise ValueError("Price is required")
+        return v
+    
+
 # Response
 
 class ShipItemResponse(BaseModel):
