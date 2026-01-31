@@ -20,7 +20,7 @@ def generate_captcha_text() -> CaptchaData:
         )
     )
 
-def get_captcha(captcha_data: CaptchaData, repo: CaptchaRepository = Depends(get_repository(CaptchaRepository)))-> CaptchaData:
+def get_captcha(captcha_data: CaptchaData)-> CaptchaData:
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
@@ -34,7 +34,7 @@ def get_captcha(captcha_data: CaptchaData, repo: CaptchaRepository = Depends(get
 
     return captcha_data
 
-def verify_captcha(captcha_id: str, solution: str, repo: CaptchaRepository = Depends(get_repository(CaptchaRepository))):
+def verify_captcha(captcha_id: str, solution: str):
     """
     Verify the CAPTCHA solution
     """
