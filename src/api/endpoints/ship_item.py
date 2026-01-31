@@ -3,6 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
+from src.core.db.decorators import transactional_endpoint
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
 from src.domain.enums.organization import OrganizationTypeEnum
@@ -10,7 +11,7 @@ from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusE
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.truck import TruckTypeEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
-from src.models.models import Container, Driver, ShipItem, ShipItemDocument, Truck
+from src.models.models import Container, Driver, ShipItem, ShipItemContainer, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
 from src.repositories.organization_repository import OrganizationRepository
@@ -272,7 +273,7 @@ def create_ship_item(
         # transporter_id=payload.transporter_id,
         payment_id=None,
         computed_price= payload.computed_price if not has_returning_container else payload.computed_price + RETURNING_FEE,
-        returning_price= None if not has_returning_container else payload.computed_price + RETURNING_FEE,
+        returning_price= None if not has_returning_container else RETURNING_FEE,
         currency="ETB",
         status=ShipItemStatusEnum.CREATED,
         organization_id = ship_repo.get_organization_id_by_ship_id(payload.ship_id)
@@ -305,43 +306,53 @@ def get_ship_item(
     dependencies=[Depends(cs_only)],
     response_model=GenericCUDResponse,
 )
+# @transactional_endpoint()
 def update_ship_item(
     ship_item_id: int,
     payload: ShipItemUpdate,
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    # ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
+    ship_item_container_repo: ShipItemContainerRepository = Depends(get_ship_item_container_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
     orgainzation_repo: OrganizationRepository = Depends(get_organization_repo)
 ):
-    # transporter_id: Optional[int] = Field(None, gt=0)
-    # container_ids: Optional[List[int]] = None
-    # computed_price: Optional[Decimal] = Field(None, ge=0)
-
     ship_item: ShipItem = repo.get(ship_item_id)
     containers: List[Container] = container_repo.get_by_ids(ids=payload.container_ids)
 
-    validate_update(data = payload, containers = containers, 
-                        assigned_container_exisits = repo.validate_containers_not_assigned(container_ids=payload.container_ids, 
+    validate_update(data = payload, 
+                    ship_item= ship_item,
+                    containers = containers, 
+                    assigned_container_exisits = repo.validate_containers_not_assigned(container_ids=payload.container_ids, 
                                                                                            ship_item_id=ship_item_id))
 
     has_returning_container: bool = any(c.is_returning for c in containers)
 
     if payload.container_ids:
         # Has change on container 
-        repo.remove_all_containers_from_ship_items(ship_item_id=ship_item_id)
-        ship_item.containers = containers
+        # repo.remove_all_containers_from_ship_items(ship_item_id=ship_item_id)
+        # current_containers = list(ship_item.containers)  # copy to avoid modification during iteration
+        for old_container in ship_item.containers:
+            ship_item_container_repo.remove_association(container_id=old_container.id, ship_item_id=ship_item_id)
+            
+        for container in containers:
+            assoc = ShipItemContainer(
+                ship_item_id=ship_item_id,
+                container_id=container.id
+            )
+            ship_item_container_repo.create_association(association=assoc)
     
     if payload.transporter_id:
         transporter = orgainzation_repo.get_by_id_and_type(id=payload.transporter_id, type=OrganizationTypeEnum.TRANSPORTER)
         ship_item.transporter = transporter
+
     if payload.container_ids:
-        ship_item.returning_price = None if not has_returning_container else payload.computed_price + RETURNING_FEE
+        ship_item.returning_price = None if not has_returning_container else RETURNING_FEE
+
     if payload.computed_price:
         ship_item.computed_price = payload.computed_price if not has_returning_container else payload.computed_price + RETURNING_FEE
     
-
     ####
     ship_item = repo.update_ship_item(ship_item=ship_item)
+
 
     return GenericCUDResponse(
         status=True,

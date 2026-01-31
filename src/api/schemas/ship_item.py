@@ -52,15 +52,15 @@ class ShipItemUpdate(BaseModel):
     container_ids: Optional[List[int]] = None
     computed_price: Optional[Decimal] = Field(None, ge=0)
 
-    @field_validator("container_ids")
-    @classmethod
-    def validate_container_ids(cls, v: Optional[List[int]]) -> Optional[List[int]]:
-        if v is not None:
-            if not v:
-                raise ValueError("container_ids cannot be empty")
-            if any(cid <= 0 for cid in v):
-                raise ValueError("container_ids must contain only positive integers")
-        return v
+    # @field_validator("container_ids")
+    # @classmethod
+    # def validate_container_ids(cls, v: Optional[List[int]]) -> Optional[List[int]]:
+    #     if v is not None:
+    #         if not v:
+    #             raise ValueError("container_ids cannot be empty")
+    #         if any(cid <= 0 for cid in v):
+    #             raise ValueError("container_ids must contain only positive integers")
+    #     return v
 
 # Response
 

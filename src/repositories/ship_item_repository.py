@@ -103,23 +103,30 @@ class ShipItemRepository(BaseRepository[ShipItem]):
         Returns:
             int: Number of container associations deleted.
         """
-        query = delete(ShipItemContainer)
+        stmt = delete(ShipItemContainer)
         
         if ship_item_id is not None:
-            query = query.where(ShipItemContainer.ship_item_id == ship_item_id)
+            stmt = stmt.where(ShipItemContainer.ship_item_id == ship_item_id)
+
         def action():
-            result = self.db.execute(query)
-            self.db.commit()
-            return result.rowcount if result else 0
+            result = self.db.execute(stmt)
+            deleted_count = result.rowcount
+            if not self._in_transaction:
+                self.db.commit()
+            return deleted_count
+        
         return self._execute(action)
 
 
     def create_ship_item(self, ship_item: ShipItem) -> ShipItem:
         # Persist ShipItem
         self.db.add(ship_item)
-        self.db.commit()
-        self.db.refresh(ship_item)
+        self.db.flush()      
+        self.db.refresh(ship_item)  
 
+        # Commit only if not in a transactional context
+        if not self._in_transaction:
+            self.db.commit()
         return ship_item
     
     def update_ship_item(self, ship_item: ShipItem) -> ShipItem:
@@ -128,8 +135,11 @@ class ShipItemRepository(BaseRepository[ShipItem]):
         Assumes the ship_item instance is already attached to the session
         and contains the updated values.
         """
-        self.db.add(ship_item)
-        self.db.commit()
-        self.db.refresh(ship_item)
+        # self.db.add(ship_item)
+        # self.db.flush()
+        # self.db.refresh(ship_item)
+        if not self._in_transaction:
+            self.db.commit()
 
         return ship_item
+    

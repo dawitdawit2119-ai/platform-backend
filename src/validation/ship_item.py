@@ -56,7 +56,7 @@ def validate_update(data: ShipItemUpdate, ship_item: ShipItem, containers: List[
         )
     
     # container_ids = [ container.id for container in ship_item.containers].append(data.container_ids)
-    if data.container_ids is not None:
+    if data.container_ids is not None and len(data.container_ids) > 0:
         validate_container_selection(container_ids=data.container_ids, containers=containers)
     
     if assigned_container_exisits:

@@ -114,10 +114,17 @@ def transactional_endpoint():
             old_flags = {r: getattr(r, "_in_transaction", False) for r in repos}
             for r in repos:
                 r._in_transaction = True
+            
+            already_in_transaction = db.in_transaction()
 
             try:
-                with db.begin():
-                    return func(*args, **kwargs)
+                if already_in_transaction:
+                    # Nested transaction
+                    with db.begin_nested():
+                        return func(*args, **kwargs)
+                else:
+                    with db.begin():
+                        return func(*args, **kwargs)
             except SQLAlchemyError as e:
                 raise map_sqlalchemy_exception(e)
             finally:
