@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from src.api.schemas.container import ContainerPaginatedResponse
 from src.api.schemas.payment import PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
+from src.api.schemas.location_log import TruckLocationResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -28,10 +29,12 @@ from src.repositories.payment_repository import PaymentRepository
 from src.repositories.payment_ship_repository import PaymentShipRepository
 from src.repositories.document_repository import DocumentRepository
 from src.repositories.ship_document_repository import ShipDocumentRepository
+from src.repositories.location_log_repository import LocationLogRepository
 
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
+from src.core.tracking_utils import generate_tracking_number
 from src.api.schemas.ship import (
     AssignShipItemsRequest, ShipCreate, ShipItemResponse, ShipItemShipperResponse, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
@@ -60,6 +63,8 @@ get_user_aware_ship_itm_container_repo = get_user_aware_repository(ShipItemConta
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
 
+public_router = APIRouter()
+get_location_log_repo = get_repository(LocationLogRepository)
 
 # restricted statuses where update/delete is not allowed
 RESTRICTED_STATUSES = [
@@ -213,6 +218,7 @@ def create_ship(
     # Override shipper_id from current user organization
     ship_data = payload.model_dump()
     ship_data["shipper_id"] = current_user_payload.get("organization_id")
+    ship_data["tracking_number"] = generate_tracking_number()
 
     ship = repo.create(ship_data)
 
@@ -685,3 +691,44 @@ def get_payment_for_ship(
     )
 
 
+@public_router.get(
+    "/{tracking_number}",
+    response_model=GenericCUDResponse[List[TruckLocationResponse]]
+)
+def track_ship(
+    tracking_number: str,
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):
+    # 1️⃣ Get ship by tracking number and Validate ship status
+    ship = ship_repo.get_by_tracking_number(tracking_number)
+    if not ship:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"Ship with tracking number {tracking_number} not found",
+            code="SHIP_NOT_FOUND"
+        )
+
+    if ship.status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This shipment is either not started yet or has already been completed. "
+            "Tracking is not available for this shipment.",
+            code="SHIP_NOT_TRACKABLE",
+        )
+
+    # 2️⃣ Get truck IDs from ship items
+    truck_ids = [item.truck_id for item in ship.ship_items if item.truck_id]
+
+    # 3️⃣ Get latest truck locations
+    trucks_location_raw = location_repo.get_latest_locations_for_trucks(truck_ids) if truck_ids else []
+
+    # 4️⃣ Validate & convert ORM objects using model_validate
+    trucks_location = [TruckLocationResponse.model_validate(loc) for loc in trucks_location_raw]
+
+    # 5️⃣ Return only trucks locations
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Tracking data for ship {tracking_number}",
+        result=trucks_location
+    )
