@@ -89,6 +89,7 @@ class ShipResponse(BaseModel):
     delivery_facility: Optional[FacilityDetailsResponse]
     shipment_details: Optional[ShipmentDetailsResponse]
     status: ShipStatusEnum
+    tracking_number: str
 
     model_config = ConfigDict(from_attributes=True)
 

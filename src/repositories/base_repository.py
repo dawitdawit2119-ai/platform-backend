@@ -104,6 +104,28 @@ class BaseRepository(ABC, Generic[ModelType]):
             return self.db.scalars(stmt).one()
         return self._execute(action)
 
+    def get_by_ids(self, ids: List[int], deleted: List[bool] = [False]) -> List[ModelType]:
+        """
+        Retrieve multiple records by a list of IDs.
+
+        Args:
+            ids (List[int]): List of record IDs to retrieve.
+            deleted (List[bool], optional): Filter for deleted status. Defaults to [False].
+
+        Returns:
+            List[ModelType]: List of matching records.
+        """
+        if not ids:
+            return []
+
+        stmt = select(self.model).where(self.model.id.in_(ids))
+        stmt = self._apply_tenant_scope(stmt)
+        stmt = self._apply_deleted_filter(stmt, deleted)
+
+        def action():
+            return self.db.scalars(stmt).all()  # .all() to return list of results
+
+        return self._execute(action)
 
     def list(
         self,

@@ -1,7 +1,7 @@
-from typing import Optional, List
+from typing import Optional, List, Tuple
 from sqlalchemy import select
 from src.domain.enums.ship_item import ShipItemStatusEnum
-from src.models.models import Ship, ShipItem
+from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.base_repository import BaseRepository
 from sqlalchemy.orm import selectinload, with_loader_criteria
 from math import ceil
@@ -9,6 +9,16 @@ from sqlalchemy import select, func
 
 class ShipRepository(BaseRepository[Ship]):
     model = Ship
+
+    def get_by_tracking_number(self, tracking_number: str) -> Optional[Ship]:
+        stmt = select(Ship).where(Ship.tracking_number == tracking_number)
+        stmt = self._apply_deleted_filter(stmt, [False])
+
+        def action():
+            return self.db.scalars(stmt).first()
+
+        return self._execute(action)
+
     def get_organization_id_by_ship_id(self, id: int) -> Optional[int]:
         stmt = select(Ship).where(Ship.id == id)
         stmt = self._apply_deleted_filter(stmt, [False])
@@ -133,3 +143,52 @@ class ShipRepository(BaseRepository[Ship]):
         )
 
         return mismatch_exists is None
+    
+
+    
+    def get_containers_for_ship(
+        self,
+        ship_id: int,
+        page: int,
+        per_page: int,
+        assigned: Optional[bool] = None,
+    ) -> Tuple[List[Ship], int, int, int, int]:
+        """
+        Get containers for a ship filtered by assignment to ShipItemContainer with pagination.
+
+        Args:
+            ship_id (int): ID of the ship
+            assigned (Optional[bool]): 
+                - True: only containers assigned to a ShipItem
+                - False: only containers NOT assigned
+                - None: all containers
+            page (int): page number, default 1
+            per_page (int): items per page, default 20, max 100
+
+        Returns:
+            Dict[str, any]: {
+                "items": List[Container],
+                "total": int,
+                "page": int,
+                "per_page": int,
+                "pages": int
+            }
+        """
+        query = self.db.query(Container).filter(Container.ship_id == ship_id)
+
+        if assigned is True:
+            query = query.join(
+                ShipItemContainer, Container.id == ShipItemContainer.container_id
+            )
+        elif assigned is False:
+            subquery = self.db.query(ShipItemContainer.container_id).subquery()
+            query = query.filter(~Container.id.in_(subquery))
+
+        # total count before pagination
+        total = query.count()
+
+        # apply pagination
+        items = query.offset((page - 1) * per_page).limit(per_page).all()
+        pages = ceil(total / per_page) if total > 0 else 1
+
+        return items, total, page, per_page, pages
