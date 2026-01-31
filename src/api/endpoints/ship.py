@@ -34,7 +34,7 @@ from src.repositories.location_log_repository import LocationLogRepository
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
-from src.core.tracking_utils import generate_tracking_number
+from src.core.tracking_utils import generate_tracking_number,is_valid_tracking_number
 from src.api.schemas.ship import (
     AssignShipItemsRequest, ShipCreate, ShipItemResponse, ShipItemShipperResponse, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
@@ -700,6 +700,15 @@ def track_ship(
     ship_repo: ShipRepository = Depends(get_shared_ship_repo),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):
+
+    # Validate tracking number
+    if not is_valid_tracking_number(tracking_number):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Invalid tracking number format: {tracking_number}. ",
+            code="INVALID_TRACKING_NUMBER"
+        )
+
     # 1️⃣ Get ship by tracking number and Validate ship status
     ship = ship_repo.get_by_tracking_number(tracking_number)
     if not ship:
