@@ -9,6 +9,16 @@ from sqlalchemy import select, func
 
 class ShipRepository(BaseRepository[Ship]):
     model = Ship
+
+    def get_by_tracking_number(self, tracking_number: str) -> Optional[Ship]:
+        stmt = select(Ship).where(Ship.tracking_number == tracking_number)
+        stmt = self._apply_deleted_filter(stmt, [False])
+
+        def action():
+            return self.db.scalars(stmt).first()
+
+        return self._execute(action)
+
     def get_organization_id_by_ship_id(self, id: int) -> Optional[int]:
         stmt = select(Ship).where(Ship.id == id)
         stmt = self._apply_deleted_filter(stmt, [False])
