@@ -30,15 +30,21 @@
                                 <span class="field-value">{{ transaction_receipt }}</span>
                             </div>
                             <div class="payment-field">
-                                <small class="field-label">Payment Method</small>
-                                <span class="field-value">{{ payment_method | title }}</span>
+                                <small class="field-label">Tracking Number</small>
+                                <span class="field-value">{{ tracking_number }}</span>
                             </div>
                         </div>
                         <div class="payment-row">
                             <div class="payment-field">
+                                <small class="field-label">Payment Method</small>
+                                <span class="field-value">{{ payment_method | title }}</span>
+                            </div>
+                            <div class="payment-field">
                                 <small class="field-label">Payment Type</small>
                                 <span class="field-value">{{ payment_type | title }}</span>
                             </div>
+                        </div>
+                        <div class="payment-row">
                             <div class="payment-field">
                                 <small class="field-label">Payment Date</small>
                                 <span class="field-value">{{ payment_date.strftime('%B %d, %Y %H:%M') }}</span>

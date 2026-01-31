@@ -96,10 +96,18 @@ def build_payment_receipt_context(payment: Payment) -> dict:
     vat = payment.vat if payment.vat else Decimal("0.00")
     total = payment.total if payment.total else subtotal + vat
     
+    # Get tracking number from first ship item's ship
+    tracking_number = "N/A"
+    if ship_items and len(ship_items) > 0:
+        first_ship_item = ship_items[0]
+        if hasattr(first_ship_item, 'ship') and first_ship_item.ship:
+            tracking_number = getattr(first_ship_item.ship, 'tracking_number', 'N/A')
+    
     return {
         "payment": payment,
         "receipt_number": format_receipt_number(payment.id),
         "transaction_receipt": payment.transaction_receipt or "N/A",
+        "tracking_number": tracking_number,
         "payment_method": payment.payment_method.value if hasattr(payment, 'payment_method') else 'N/A',
         "payment_type": payment.payment_type.value if hasattr(payment, 'payment_type') else 'N/A',
         "items": items,
