@@ -24,8 +24,8 @@ class ReceiptService:
         Raises:
             HTTPException: If payment not found or not paid
         """
-        # Get payment by ID (using the integer primary key)
-        payment = payment_repo.get(payment_id)
+        # Get payment by ID (using the integer primary key with relationships)
+        payment = payment_repo.get_with_relationships(payment_id)
         
         if not payment:
             raise HTTPException(

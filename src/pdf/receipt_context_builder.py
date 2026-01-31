@@ -48,12 +48,48 @@ def build_payment_receipt_context(payment: Payment) -> dict:
         price = Decimal(str(getattr(ship_item, 'computed_price', 0)))
         subtotal += price
         
+        # Get origin and destination from ship relationship
+        origin = 'N/A'
+        destination = 'N/A'
+        
+        try:
+            # Access ship data through the relationship
+            if hasattr(ship_item, 'ship') and ship_item.ship:
+                ship = ship_item.ship
+                origin = getattr(ship, 'origin', 'N/A')
+                destination = getattr(ship, 'destination', 'N/A')
+                
+                # Convert enum values to human-readable strings
+                if hasattr(origin, 'value'):
+                    origin = origin.value
+                if hasattr(destination, 'value'):
+                    destination = destination.value
+                    
+                # Format the location names (capitalize and replace underscores)
+                if isinstance(origin, str):
+                    origin = origin.replace('_', ' ').title()
+                if isinstance(destination, str):
+                    destination = destination.replace('_', ' ').title()
+                    
+            elif hasattr(ship_item, 'ship_id') and ship_item.ship_id:
+                # Fallback: show ship ID if relationship isn't loaded
+                origin = f"Ship #{ship_item.ship_id}"
+                destination = "See ship details"
+        except Exception:
+            # If there's any error accessing ship data, show fallback
+            if hasattr(ship_item, 'ship_id') and ship_item.ship_id:
+                origin = f"Ship #{ship_item.ship_id}"
+                destination = "Data unavailable"
+            else:
+                origin = "Data unavailable"
+                destination = "Data unavailable"
+        
         items.append({
             "ship_item_id": ship_item.id,
             "containers": containers,
             "computed_price": price,
-            "origin": getattr(ship_item, 'origin', 'N/A'),
-            "destination": getattr(ship_item, 'destination', 'N/A'),
+            "origin": origin,
+            "destination": destination,
         })
     
     # Calculate totals
