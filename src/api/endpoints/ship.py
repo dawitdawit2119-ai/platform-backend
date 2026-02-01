@@ -7,6 +7,7 @@ from src.api.schemas.container import ContainerPaginatedResponse
 from src.api.schemas.payment import PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.api.schemas.location_log import TruckLocationResponse
+from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -40,6 +41,8 @@ from src.api.schemas.ship import (
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
+from src.services.document import DocumentService
+
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
@@ -740,4 +743,79 @@ def track_ship(
         status=True,
         success_message=f"Tracking data for ship {tracking_number}",
         result=trucks_location
+    )
+
+
+@cs_router.get(
+    "/{ship_id}/documents",
+    response_model=ShipDocumentsResponse
+)
+async def get_ship_documents_for_cs(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
+):
+    """
+    Get all documents for a ship (CS read-only).
+    """
+    # Ensure ship exists
+    ship_repo.get(ship_id)
+
+    docs = document_repo.get_by_ship_id(ship_id)
+
+    documents = [
+        await DocumentService.to_ship_document_response(doc=doc)
+        for doc in docs
+    ]
+
+    return ShipDocumentsResponse(
+        ship_id=ship_id,
+        documents=documents
+    )
+
+
+@transporter_router.get(
+    "/{ship_id}/documents",
+    response_model=ShipDocumentsResponse
+)
+async def get_ship_documents_for_transporter(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
+    user: dict = Depends(transporter_only),
+):
+    """
+    Get all documents for a ship (Transporter read-only).
+    """
+
+    # 1️⃣ Ensure ship exists
+    ship = ship_repo.get(ship_id)
+
+    transporter_id = user.get("organization_id")
+
+    # 2️⃣ Ensure transporter is associated with the ship
+    is_associated = any(
+        item.transporter_id == transporter_id
+        for item in ship.ship_items
+    )
+
+    if not is_associated:
+        raise CustomHTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You are not allowed to access documents for this shipment.",
+            code="TRANSPORTER_NOT_ASSOCIATED_WITH_SHIP",
+        )
+
+    # 3️⃣ Fetch ship documents
+    docs = document_repo.get_by_ship_id(ship_id)
+
+    # 4️⃣ Build response with presigned URLs
+    documents = [
+        await DocumentService.to_ship_document_response(doc=doc)
+        for doc in docs
+    ]
+
+    return ShipDocumentsResponse(
+        ship_id=ship_id,
+        documents=documents,
     )
