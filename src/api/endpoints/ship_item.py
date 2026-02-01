@@ -693,6 +693,7 @@ async def upload_ship_item_document(
 
 @router.get(
     "/{ship_item_id}/documents/",
+    response_model=List[ShipItemDocument_Response],
     dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     summary="List all metadata for a ship item"
 )
@@ -709,7 +710,8 @@ async def list_ship_item_documents(
     if container_id is not None:
         documents = [doc for doc in documents if doc.container_id == container_id]
     
-    return documents
+    result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
+    return result
 
 
 @router.get(
