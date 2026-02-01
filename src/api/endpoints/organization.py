@@ -8,7 +8,8 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.organization import OrganizationPaginatedResponse, OrganizationRead, OrganizationCreate, OrganizationUpdate
 from src.core.api_utils import build_filters
 from src.core.file_utils import validate_extension_from_filename
-from src.core.security.dependencies import get_current_user_tenant
+from src.core.security.dependencies import get_current_user_tenant,cs_only,shipper_or_transporter
+
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum
 from src.domain.enums.organization import OrganizationTypeEnum
 from src.models.models import Document, Organization
@@ -26,7 +27,7 @@ get_organization_repo = get_user_aware_repository(OrganizationRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
 
 
-@router.post("/", 
+@router.post("/", dependencies=[Depends(cs_only)],
             #  response_model=GenericCUDResponse[OrganizationRead],
              status_code=status.HTTP_201_CREATED,
              summary="Create a new organization",
@@ -43,6 +44,7 @@ async def create(
 
 @router.get(
     "/",
+    dependencies=[Depends(cs_only)],
     response_model=OrganizationPaginatedResponse,
     summary="Get list of organizations",
 )
@@ -72,6 +74,7 @@ async def list_organization(
 
 @router.get(
     "/{id}",
+    dependencies=[Depends(cs_only)],
     response_model=OrganizationRead,
     summary="Get organization by ID",
 )
@@ -84,6 +87,7 @@ async def get(
 
 @router.patch(
     "/{id}",
+    dependencies=[Depends(cs_only)],
     # response_model=OrganizationRead,
     summary="Partially update an organization",
 )
@@ -103,6 +107,7 @@ async def update(
 
 @router.delete(
     "/{id}",
+    dependencies=[Depends(cs_only)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete an organization",
 )
@@ -115,8 +120,10 @@ async def delete(
         raise HTTPException(status_code=404, detail="Not found or already deleted")
     return None
 
+
 @router.post(
     "/documents",
+    dependencies=[Depends(shipper_or_transporter)],
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     status_code=status.HTTP_201_CREATED,
     summary="Upload a single document attached to organization for transporter and shipper user type",
@@ -169,6 +176,7 @@ async def upload_document(
 
 @router.get(
     "/documents/list",
+    dependencies=[Depends(shipper_or_transporter)],
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     summary="Get document attached to organization",
 )
@@ -182,6 +190,7 @@ async def list_documents(
 
 @router.get(
     "/documents/{document_id}/get",
+    dependencies=[Depends(shipper_or_transporter)],
     response_model=DocumentResponse,  # or a pydantic response model if you prefer
     status_code=status.HTTP_200_OK,
     summary="Get document attached to Organization",
@@ -199,6 +208,7 @@ async def get_document(
 
 @router.patch(
     "/documents/{document_id}/update",
+    dependencies=[Depends(shipper_or_transporter)],
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     summary="Update document",
 )
@@ -225,6 +235,7 @@ async def update_document(
 
 @router.delete(
     "/documents/{document_id}/delete",
+    dependencies=[Depends(shipper_or_transporter)],
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Get document attached to Organization",

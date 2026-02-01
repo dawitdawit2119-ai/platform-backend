@@ -2,11 +2,12 @@ from collections import defaultdict
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
-
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
+from src.api.schemas.container import ContainerPaginatedResponse
 from src.api.schemas.payment import PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
+from src.api.schemas.location_log import TruckLocationResponse
+from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
@@ -29,15 +30,19 @@ from src.repositories.payment_repository import PaymentRepository
 from src.repositories.payment_ship_repository import PaymentShipRepository
 from src.repositories.document_repository import DocumentRepository
 from src.repositories.ship_document_repository import ShipDocumentRepository
+from src.repositories.location_log_repository import LocationLogRepository
 
 
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
+from src.core.tracking_utils import generate_tracking_number,is_valid_tracking_number
 from src.api.schemas.ship import (
     AssignShipItemsRequest, ShipCreate, ShipItemResponse, ShipItemShipperResponse, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
+from src.services.document import DocumentService
+
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
 get_container_repo = get_tenant_aware_repository(ContainerRepository)
@@ -49,6 +54,7 @@ get_ship_document_repo = get_tenant_aware_repository(ShipDocumentRepository)
 
 # For cs routes
 cs_router = APIRouter(dependencies=[Depends(cs_only)])
+
 get_quote_repo = get_repository(PriceQuoteRepository)
 get_shared_ship_repo = get_repository(ShipRepository)
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
@@ -60,6 +66,8 @@ get_user_aware_ship_itm_container_repo = get_user_aware_repository(ShipItemConta
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
 
+public_router = APIRouter()
+get_location_log_repo = get_repository(LocationLogRepository)
 
 # restricted statuses where update/delete is not allowed
 RESTRICTED_STATUSES = [
@@ -214,6 +222,7 @@ def create_ship(
     # Override shipper_id from current user organization
     ship_data = payload.model_dump()
     ship_data["shipper_id"] = current_user_payload.get("organization_id")
+    ship_data["tracking_number"] = generate_tracking_number()
 
     ship = repo.create(ship_data)
 
@@ -296,6 +305,35 @@ def assign_containers_to_ship(
         result=None
     )
 
+@router.get("/{ship_id}/containers", response_model=ContainerPaginatedResponse)
+def get_ship_containers_shipper(
+    ship_id: int, 
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    assigned_on_ship_item: Optional[bool] = Query(None),
+    repo: ShipRepository = Depends(get_user_aware_ship_repo),
+    repo_ship: ShipRepository = Depends(get_ship_repo),
+):
+    repo_ship.get(id=ship_id)
+    items, total, page, per_page, pages = repo.get_containers_for_ship(ship_id=ship_id, page=page, per_page=per_page, 
+                                                                       assigned=assigned_on_ship_item)
+    return ContainerPaginatedResponse(status=True, message="Containers fetched successfully", items=items, total=total, 
+                                      page=page, pages=pages, per_page=per_page)
+
+@cs_router.get("/ship/{ship_id}/containers", response_model=ContainerPaginatedResponse)
+def get_ship_containers_cs(
+    ship_id: int,
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    assigned_on_ship_item: Optional[bool] = Query(None),
+    repo: ShipRepository = Depends(get_user_aware_ship_repo),
+):
+    repo.get(id=ship_id)
+    items, total, page, per_page, pages = repo.get_containers_for_ship( ship_id=ship_id, page=page, per_page=per_page,
+                                                                        assigned=assigned_on_ship_item)
+    return ContainerPaginatedResponse(status=True, message="Containers fetched successfully", items=items, total=total, 
+                                      page=page, pages=pages, per_page=per_page)
+    
 
 @router.delete("/{ship_id}/containers/{container_id}", status_code=status.HTTP_204_NO_CONTENT)
 def remove_container_from_ship(
@@ -658,3 +696,128 @@ def get_payment_for_ship(
     )
 
 
+@public_router.get(
+    "/{tracking_number}",
+    response_model=GenericCUDResponse[List[TruckLocationResponse]]
+)
+def track_ship(
+    tracking_number: str,
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):
+
+    # Validate tracking number
+    if not is_valid_tracking_number(tracking_number):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Invalid tracking number format: {tracking_number}. ",
+            code="INVALID_TRACKING_NUMBER"
+        )
+
+    # 1️⃣ Get ship by tracking number and Validate ship status
+    ship = ship_repo.get_by_tracking_number(tracking_number)
+    if not ship:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            f"Ship with tracking number {tracking_number} not found",
+            code="SHIP_NOT_FOUND"
+        )
+
+    if ship.status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "This shipment is either not started yet or has already been completed. "
+            "Tracking is not available for this shipment.",
+            code="SHIP_NOT_TRACKABLE",
+        )
+
+    # 2️⃣ Get truck IDs from ship items
+    truck_ids = [item.truck_id for item in ship.ship_items if item.truck_id]
+
+    # 3️⃣ Get latest truck locations
+    trucks_location_raw = location_repo.get_latest_locations_for_trucks(truck_ids) if truck_ids else []
+
+    # 4️⃣ Validate & convert ORM objects using model_validate
+    trucks_location = [TruckLocationResponse.model_validate(loc) for loc in trucks_location_raw]
+
+    # 5️⃣ Return only trucks locations
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Tracking data for ship {tracking_number}",
+        result=trucks_location
+    )
+
+
+@cs_router.get(
+    "/{ship_id}/documents",
+    response_model=ShipDocumentsResponse
+)
+async def get_ship_documents_for_cs(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
+):
+    """
+    Get all documents for a ship (CS read-only).
+    """
+    # Ensure ship exists
+    ship_repo.get(ship_id)
+
+    docs = document_repo.get_by_ship_id(ship_id)
+
+    documents = [
+        await DocumentService.to_ship_document_response(doc=doc)
+        for doc in docs
+    ]
+
+    return ShipDocumentsResponse(
+        ship_id=ship_id,
+        documents=documents
+    )
+
+
+@transporter_router.get(
+    "/{ship_id}/documents",
+    response_model=ShipDocumentsResponse
+)
+async def get_ship_documents_for_transporter(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
+    user: dict = Depends(transporter_only),
+):
+    """
+    Get all documents for a ship (Transporter read-only).
+    """
+
+    # 1️⃣ Ensure ship exists
+    ship = ship_repo.get(ship_id)
+
+    transporter_id = user.get("organization_id")
+
+    # 2️⃣ Ensure transporter is associated with the ship
+    is_associated = any(
+        item.transporter_id == transporter_id
+        for item in ship.ship_items
+    )
+
+    if not is_associated:
+        raise CustomHTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "You are not allowed to access documents for this shipment.",
+            code="TRANSPORTER_NOT_ASSOCIATED_WITH_SHIP",
+        )
+
+    # 3️⃣ Fetch ship documents
+    docs = document_repo.get_by_ship_id(ship_id)
+
+    # 4️⃣ Build response with presigned URLs
+    documents = [
+        await DocumentService.to_ship_document_response(doc=doc)
+        for doc in docs
+    ]
+
+    return ShipDocumentsResponse(
+        ship_id=ship_id,
+        documents=documents,
+    )

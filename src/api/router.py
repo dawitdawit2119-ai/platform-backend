@@ -42,6 +42,8 @@ api_router.include_router(container.router, prefix="/container", tags=["Containe
 api_router.include_router(ship.router, prefix="/ship", tags=["Ship"])
 api_router.include_router(ship.cs_router, prefix="/cs", tags=["CustomerSupport"])
 api_router.include_router(ship.transporter_router, prefix="/ship/transporter", tags=["Ship"])
+api_router.include_router(ship.public_router, prefix="/track", tags=["Tracking"])
+
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"])
 api_router.include_router(payment.router, prefix="/payment", tags=["Payment"])
 
@@ -57,4 +59,4 @@ protected_router.include_router(transporter.router, tags=["Transporter"])
 # Add more if you have other protected modules
 
 api_router.include_router(protected_router)
-api_router.include_router(audit_log.router, prefix="/audit-log", tags=["AuditLog"])
+api_router.include_router(audit_log.router, prefix="/audit-logs", tags=["AuditLog"])

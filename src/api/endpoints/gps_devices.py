@@ -8,12 +8,13 @@ from src.api.schemas.gps_device import (
     GPSDevicePaginatedResponse,
 )
 from src.core.api_utils import build_filters
+from src.core.security.dependencies import transporter_only
 from src.models.models import Truck, GPSDevice
 from src.repositories.gps_device_repository import GPSDeviceRepository
 from src.repositories.dependencies import get_tenant_aware_repository
 from src.repositories.truck_repository import TruckRepository
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(transporter_only)])
 
 # Get repository with organization_id from current user JWT token
 get_gps_device_repository = get_tenant_aware_repository(GPSDeviceRepository)

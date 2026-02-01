@@ -131,3 +131,9 @@ class ShipDocumentResponse(BaseModel):
 # pagination
 class ShipDocumentPaginatedResponse(PaginatedResponse):
     items: List[ShipDocumentResponse]
+
+class ShipDocumentsResponse(BaseModel):
+    model_config = ConfigDict(extra="allow", from_attributes=True)
+
+    ship_id: int
+    documents: List[ShipDocumentResponse]

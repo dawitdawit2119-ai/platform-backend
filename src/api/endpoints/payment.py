@@ -3,12 +3,13 @@ from fastapi.responses import Response
 
 from src.core.security.dependencies import get_current_user
 from src.services.receipt_service import ReceiptService
+from src.core.security.dependencies import transporter_only
 
 
 router = APIRouter()
 
 
-@router.get("/receipt/{payment_id}")
+@router.get("/receipt/{payment_id}", dependencies=[Depends(transporter_only)])
 def generate_payment_receipt(
     payment_id: int,
     current_user: dict = Depends(get_current_user)
