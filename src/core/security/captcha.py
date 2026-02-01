@@ -11,6 +11,8 @@ from src.repositories.captcha_repository import CaptchaRepository
 from src.repositories.dependencies import get_repository
 from src.core.settings.settings import settings
 
+repo: CaptchaRepository = CaptchaRepository(tenant_enabled=False)
+
 captcha_text_lenght = 6
 def generate_captcha_text() -> CaptchaData:
     return CaptchaData(
