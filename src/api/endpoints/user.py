@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from src.core.security.password import hash_password
+from src.core.security.dependencies import admin_or_cs
 
 from src.api.schemas.user import UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
@@ -15,7 +16,7 @@ from src.repositories.backoffice_repository import BackOfficeUserRepository
 from src.repositories.shipper_repository import ShipperUserRepository
 from src.repositories.transporter_repository import TransporterUserRepository
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(admin_or_cs)])
 
 
 get_user_repo = get_user_aware_repository(repo_cls=UserRepository)
