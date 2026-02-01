@@ -15,6 +15,8 @@ from src.services.document import DocumentService
 
 router = APIRouter()
 
+# cs_router = 
+
 
 
 @router.post("/", response_model=ShipDocumentResponse, status_code=http_status.HTTP_201_CREATED)

@@ -3,6 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
+from src.api.schemas.ship_item_document import ShipItemDocument_Response
 from src.core.db.decorators import transactional_endpoint
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
@@ -11,7 +12,7 @@ from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusE
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.truck import TruckTypeEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
-from src.models.models import Container, Driver, ShipItem, ShipItemContainer, ShipItemDocument, Truck
+from src.models.models import Container, Driver, Ship, ShipItem, ShipItemContainer, ShipItemDocument, Truck
 from src.repositories.container_repository import ContainerRepository
 from src.repositories.driver_repository import DriverRepository
 from src.repositories.organization_repository import OrganizationRepository
@@ -37,9 +38,9 @@ get_user_aware_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
 get_ship_repo = get_user_aware_repository(ShipRepository)
-get_document_repo = get_tenant_aware_repository(DocumentRepository)
 get_organization_repo = get_user_aware_repository(OrganizationRepository)
 
+get_document_repo = get_tenant_aware_repository(DocumentRepository)
 # restricted statuses
 RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
@@ -582,23 +583,12 @@ async def upload_ship_item_document(
     
     # Shipment must be in progress or completed
     if ship.status not in [
-        ShipStatusEnum.READY_FOR_PICKUP,
-        ShipStatusEnum.IN_TRANSIT, 
-        ShipStatusEnum.DELIVERED,
-        ShipStatusEnum.COMPLETED
+        ShipStatusEnum.ACCEPTED_BY_SHIPPER
     ]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
-    
-    # Proof of Delivery of document can only be uploaded when ship item is DELIVERED
-    if document_type == ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT:
-      if ship_item.status != ShipItemStatusEnum.DELIVERED:
-         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Proof of Delivery of  document can only be uploaded after ship item is delivered"
-         )
 
     
     # Validate container and document type rules
@@ -637,19 +627,9 @@ async def upload_ship_item_document(
         if not container.is_returning:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Container return receipt only allowed for containers marked as returning"
+                detail="Container is not returning"
             )
-        
-        # Check container status
-        if container.status not in [
-            ContainerStatusEnum.IN_TRANSIT,
-            ContainerStatusEnum.DELIVERED,
-            ContainerStatusEnum.COMPLETED
-        ]:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Container return receipt only allowed for containers in transit or delivered. Current container status: {container.status.value}. Required statuses: in_transit, delivered, or completed"
-            )
+
     elif container_id:
         # For other document types, still validate container belongs to ship item if container_id is provided
         try:
@@ -713,6 +693,7 @@ async def upload_ship_item_document(
 
 @router.get(
     "/{ship_item_id}/documents/",
+    response_model=List[ShipItemDocument_Response],
     dependencies=[Depends(transporter_only)],
     summary="List all metadata for a ship item"
 )
@@ -729,9 +710,58 @@ async def list_ship_item_documents(
     if container_id is not None:
         documents = [doc for doc in documents if doc.container_id == container_id]
     
-    return documents
+    result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
+    return result
 
 
+@router.get(
+    "/{ship_item_id}/documents/cs",
+    response_model=List[ShipItemDocument_Response],
+    dependencies=[Depends(require_roles(Roles.CS))],
+    summary="List all metadata for a ship item cs user"
+)
+async def list_ship_item_documents_cs(
+    ship_item_id: int,
+    container_id: Optional[int] = Query(None, description="Filter by container ID"),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+):
+    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
+    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+
+    # Filter by container if specified
+    if container_id is not None:
+        documents = [doc for doc in documents if doc.container_id == container_id]
+
+    result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
+    return result
+
+
+@router.get(
+    "/{ship_item_id}/documents/shipper",
+    response_model=List[ShipItemDocument_Response],
+    dependencies=[Depends(require_roles(Roles.SHIPPER))],
+    summary="List all metadata for a ship item for shipper"
+)
+async def list_ship_item_documents_shipper(
+    ship_item_id: int,
+    container_id: Optional[int] = Query(None, description="Filter by container ID"),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    repo_ship: ShipItemRepository = Depends(get_user_aware_repository(ShipRepository)),
+    organization_id: int = Depends(get_current_user_tenant),
+):
+    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
+    ship: Ship = repo_ship.get(id=ship_item.ship_id)
+    if ship.organization_id != organization_id:
+        return []
+
+    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
+
+    # Filter by container if specified
+    if container_id is not None:
+        documents = [doc for doc in documents if doc.container_id == container_id]
+
+    result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
+    return result
 
 @router.get(
     "/{ship_item_id}/documents/{document_id}",
