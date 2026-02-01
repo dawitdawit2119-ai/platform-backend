@@ -750,7 +750,7 @@ def track_ship(
     "/{ship_id}/documents",
     response_model=ShipDocumentsResponse
 )
-async def get_ship_documents(
+async def get_ship_documents_for_cs(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
     document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
@@ -778,7 +778,7 @@ async def get_ship_documents(
     "/{ship_id}/documents",
     response_model=ShipDocumentsResponse
 )
-async def get_ship_documents(
+async def get_ship_documents_for_transporter(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
     document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
