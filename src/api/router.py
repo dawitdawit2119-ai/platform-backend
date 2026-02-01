@@ -17,6 +17,7 @@ from src.api.endpoints import (
     ship,
     ship_item,
     audit_log,
+    payment,
 )
 from mock import telebirr_mock
 from src.core.settings.env import Environment
@@ -44,6 +45,7 @@ api_router.include_router(ship.transporter_router, prefix="/ship/transporter", t
 api_router.include_router(ship.public_router, prefix="/track", tags=["Tracking"])
 
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"])
+api_router.include_router(payment.router, prefix="/payment", tags=["Payment"])
 
 if settings.env == Environment.LOCAL:
     api_router.include_router(telebirr_mock.router, prefix="/telebirr", tags=["TeleBirr-Mock"])

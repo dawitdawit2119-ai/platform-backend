@@ -5,8 +5,6 @@ from pydantic import UUID4, BaseModel, ConfigDict, computed_field, condecimal
 from src.domain.enums.payment import PaymentMethodEnum, PaymentTypeEnum
 
 
-
-
 class PaymentResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
@@ -32,3 +30,10 @@ class PaymentResponse(BaseModel):
     @property
     def vat_str(self) -> str:
         return str(self.vat)
+
+
+class ReceiptResponse(BaseModel):
+    """Response model for receipt generation endpoint"""
+    success: bool
+    message: str
+    receipt_url: Optional[str] = None
