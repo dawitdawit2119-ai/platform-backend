@@ -537,7 +537,7 @@ def assign_driver(
 
 @router.post(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
+    dependencies=[Depends(transporter_only)],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -713,7 +713,7 @@ async def upload_ship_item_document(
 
 @router.get(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
+    dependencies=[Depends(transporter_only)],
     summary="List all metadata for a ship item"
 )
 async def list_ship_item_documents(
@@ -735,7 +735,7 @@ async def list_ship_item_documents(
 
 @router.get(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     summary="Get metadata for a specific ship item document"
 )
 async def get_ship_item_document(
@@ -753,7 +753,7 @@ async def get_ship_item_document(
 
 @router.patch(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     summary="Update ship item document metadata"
 )
 async def update_ship_item_document(
@@ -782,7 +782,7 @@ async def update_ship_item_document(
 
 @router.delete(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete ship item document metadata",
 )
