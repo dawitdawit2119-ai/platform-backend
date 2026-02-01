@@ -3,6 +3,7 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.ship_item import ShipItemAssignTruckResponse, ShipItemCreate, ShipItemDocumentResponse, ShipItemPaginatedResponse, ShipItemResponse, ShipItemUpdate, PricedShipItemsAggregatedResponse, TransporterGroupedResponse, TransporterShipItem
+from src.api.schemas.ship_item_document import ShipItemDocument_Response
 from src.core.db.decorators import transactional_endpoint
 from src.core.exceptions import CustomHTTPException
 from src.domain.enums.container import ContainerSizeEnum
@@ -713,6 +714,7 @@ async def list_ship_item_documents(
 
 @router.get(
     "/{ship_item_id}/documents/cs",
+    response_model=List[ShipItemDocument_Response],
     dependencies=[Depends(require_roles(Roles.CS))],
     summary="List all metadata for a ship item cs user"
 )
@@ -734,6 +736,7 @@ async def list_ship_item_documents_cs(
 
 @router.get(
     "/{ship_item_id}/documents/shipper",
+    response_model=List[ShipItemDocument_Response],
     dependencies=[Depends(require_roles(Roles.SHIPPER))],
     summary="List all metadata for a ship item for shipper"
 )
