@@ -12,6 +12,7 @@ from src.api.schemas.truck import TruckCreate, TruckPaginatedResponse, TruckStat
 from src.core.api_utils import build_filters
 from src.core.file_utils import validate_extension_from_filename
 from src.core.exceptions import CustomHTTPException
+from src.core.security.dependencies import transporter_only
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Document, Truck
 from src.repositories.dependencies import get_tenant_aware_repository
@@ -20,7 +21,7 @@ from src.repositories.truck_repository import TruckRepository
 from src.services.document import DocumentService
 # from dependencies import get_db, get_current_organization_id  # your auth/tenant dependency
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(transporter_only)])
 
 get_truck_repo = get_tenant_aware_repository(TruckRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)

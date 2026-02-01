@@ -59,4 +59,4 @@ protected_router.include_router(transporter.router, tags=["Transporter"])
 # Add more if you have other protected modules
 
 api_router.include_router(protected_router)
-api_router.include_router(audit_log.router, prefix="/audit-log", tags=["AuditLog"])
+api_router.include_router(audit_log.router, prefix="/audit-logs", tags=["AuditLog"])

@@ -538,7 +538,7 @@ def assign_driver(
 
 @router.post(
     "/{ship_item_id}/documents/",
-    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
+    dependencies=[Depends(transporter_only)],
     response_model=ShipItemDocumentResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create ship item document metadata"
@@ -589,7 +589,7 @@ async def upload_ship_item_document(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Document upload is only allowed after shipment has started. Current ship status: {ship.status.value}. Required statuses: ready_for_pickup, in_transit, delivered, or completed"
         )
-    
+
     
     # Validate container and document type rules
     if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT and container_id:
@@ -629,7 +629,7 @@ async def upload_ship_item_document(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Container is not returning"
             )
-        
+
     elif container_id:
         # For other document types, still validate container belongs to ship item if container_id is provided
         try:
@@ -694,7 +694,7 @@ async def upload_ship_item_document(
 @router.get(
     "/{ship_item_id}/documents/",
     response_model=List[ShipItemDocument_Response],
-    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
+    dependencies=[Depends(transporter_only)],
     summary="List all metadata for a ship item"
 )
 async def list_ship_item_documents(
@@ -727,11 +727,11 @@ async def list_ship_item_documents_cs(
 ):
     ship_item: ShipItem = repo_ship_item.get(ship_item_id)
     documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
-    
+
     # Filter by container if specified
     if container_id is not None:
         documents = [doc for doc in documents if doc.container_id == container_id]
-    
+
     result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
     return result
 
@@ -753,19 +753,19 @@ async def list_ship_item_documents_shipper(
     ship: Ship = repo_ship.get(id=ship_item.ship_id)
     if ship.organization_id != organization_id:
         return []
-    
+
     documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
-    
+
     # Filter by container if specified
     if container_id is not None:
         documents = [doc for doc in documents if doc.container_id == container_id]
-    
+
     result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
     return result
 
 @router.get(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     summary="Get metadata for a specific ship item document"
 )
 async def get_ship_item_document(
@@ -783,7 +783,7 @@ async def get_ship_item_document(
 
 @router.patch(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     summary="Update ship item document metadata"
 )
 async def update_ship_item_document(
@@ -812,7 +812,7 @@ async def update_ship_item_document(
 
 @router.delete(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(shipper_only)],
+    dependencies=[Depends(transporter_only)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Soft delete ship item document metadata",
 )

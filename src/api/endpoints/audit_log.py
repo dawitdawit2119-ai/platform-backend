@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from typing import List, Optional
 from src.core.api_utils import build_filters
+from src.core.security.dependencies import cs_only
 from src.models.models import AuditLog
 from src.api.schemas.audit_log import AuditLogPaginatedResponse, AuditLogRead, AuditLogCreate, AuditLogBase
 from src.repositories.audit_log_repository import AuditLogRepository
@@ -10,10 +11,7 @@ from src.repositories.dependencies import get_tenant_aware_repository
 
 get_audit_log_repo = get_tenant_aware_repository(AuditLogRepository)
 
-router = APIRouter(
-    prefix="/audit-logs",
-    tags=["Audit Logs"],
-)
+router = APIRouter(dependencies=[Depends(cs_only)])
 
 
 @router.get(
