@@ -47,3 +47,8 @@ class DocumentResponse(BaseModel):
 
 class DocumentPaginatedResponse(PaginatedResponse):
     items: List[DocumentResponse]
+
+
+class DocumentCSUpdateRequest(BaseModel):
+    status: DocumentStatusEnum
+    rejection_reason: Optional[str] = None

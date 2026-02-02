@@ -3,7 +3,7 @@ from pydantic import EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 
-from src.api.schemas.document import DocumentResponse,DocumentPaginatedResponse
+from src.api.schemas.document import DocumentCSUpdateRequest, DocumentResponse,DocumentPaginatedResponse
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.organization import OrganizationPaginatedResponse, OrganizationRead, OrganizationCreate, OrganizationUpdate
 from src.core.api_utils import build_filters
@@ -308,18 +308,18 @@ async def get_single_document_for_cs(
 )
 async def update_document_for_cs(
     document_id: int,
-    status: DocumentStatusEnum,
-    rejection_reason: Optional[str] = None,
+    payload: DocumentCSUpdateRequest,
     repo_document: DocumentRepository = Depends(get_user_aware_document_repo),
 ):
     document: Document = repo_document.get(id=document_id)
 
-    document.status = status
+    document.status = payload.status
 
-    # update rejected_reason only if sent
-    if rejection_reason is not None:
-        document.rejection_reason = rejection_reason
+    # update rejection_reason only if provided
+    if payload.rejection_reason is not None:
+        document.rejection_reason = payload.rejection_reason
 
     repo_document.commit()
     repo_document.refresh(document)
     return document
+
