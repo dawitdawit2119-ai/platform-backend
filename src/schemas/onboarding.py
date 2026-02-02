@@ -8,7 +8,7 @@ class RegistrationRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8, description="Password must be at least 8 characters")
     phone: Optional[str] = None
-    role: str = Field(..., pattern="^(shipper|transporter|cs|admin)$")
+    role: str = Field(..., pattern="^(shipper|transporter|cs|admin)$") #FIXME REMOVE  admin
     company_email: Optional[EmailStr] = None
     company_phone: Optional[str] = None
 

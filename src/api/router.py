@@ -4,7 +4,6 @@ from src.api.endpoints import (
     container,
     health,
     auth,
-    admin,
     document,
     shipper,
     transporter,
@@ -53,7 +52,6 @@ if settings.env == Environment.LOCAL:
 # Protected routes
 protected_router = APIRouter(dependencies=[Depends(get_current_user)])
 
-# protected_router.include_router(admin.router, tags=["Admin"])
 protected_router.include_router(shipper.router, tags=["Shipper"])
 protected_router.include_router(transporter.router, tags=["Transporter"])
 # Add more if you have other protected modules

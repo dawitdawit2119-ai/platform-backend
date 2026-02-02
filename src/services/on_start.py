@@ -6,6 +6,8 @@ from src.core.security.password import hash_password
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.core.settings.first_run_settings import first_run_Settings
 
+
+## REGISTER ADMIN CS USER
 def register_admin(db: Session):
 
     if not first_run_Settings.bootstrap_admin:
@@ -27,7 +29,7 @@ def register_admin(db: Session):
         first_name=first_run_Settings.admin_first_name,
         last_name=first_run_Settings.admin_last_name,
         phone=first_run_Settings.admin_phone,
-        user_type=UserTypeEnum.ADMIN,
+        user_type=UserTypeEnum.CUSTOMER_SUPPORT,
         status=UserStatusEnum.ACTIVE
     )
 

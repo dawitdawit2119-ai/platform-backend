@@ -4,7 +4,7 @@ from enum import Enum
 class UserTypeEnum(Enum):
     TRANSPORTER = "transporter"
     SHIPPER = "shipper"
-    ADMIN = "admin"
+    ADMIN = "admin" #FIXME
     CUSTOMER_SUPPORT = "cs"
     BACKOFFICE = "backoffice"
 

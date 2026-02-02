@@ -125,6 +125,6 @@ transporter_only = require_roles(UserTypeEnum.TRANSPORTER.value)
 shipper_only = require_roles(UserTypeEnum.SHIPPER.value)
 cs_only = require_roles(UserTypeEnum.CUSTOMER_SUPPORT.value)
 shipper_or_transporter = require_roles(UserTypeEnum.SHIPPER.value,UserTypeEnum.TRANSPORTER.value)
-admin_or_cs = require_roles(UserTypeEnum.ADMIN.value,UserTypeEnum.CUSTOMER_SUPPORT.value)
+admin_or_cs = require_roles(UserTypeEnum.ADMIN.value,UserTypeEnum.CUSTOMER_SUPPORT.value) #FIXME
 
 

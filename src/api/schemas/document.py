@@ -1,10 +1,11 @@
 from datetime import datetime
-from typing import Optional, Union
+from typing import List, Optional, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from src.domain.enums.document import DocumentTypeEnum
+from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
+from src.api.schemas.generic import PaginatedResponse
 
 
 class DocumentResponse(BaseModel):
@@ -25,6 +26,7 @@ class DocumentResponse(BaseModel):
 
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
+    status:DocumentStatusEnum
 
     # validators
   
@@ -41,3 +43,12 @@ class DocumentResponse(BaseModel):
         if v is not None and not v.strip():
             raise ValueError("presigned_url cannot be empty")
         return v
+
+
+class DocumentPaginatedResponse(PaginatedResponse):
+    items: List[DocumentResponse]
+
+
+class DocumentCSUpdateRequest(BaseModel):
+    status: DocumentStatusEnum
+    rejection_reason: Optional[str] = None
