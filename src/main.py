@@ -1,3 +1,5 @@
+import src.load_secrets
+
 import asyncio
 import base64
 from contextlib import asynccontextmanager
@@ -36,7 +38,7 @@ from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 from src.services.payment import PaymentService
 from src.services.payment_fulfillment_service import PaymentFulfillmentService
-import src.load_secrets
+
 
 
 @asynccontextmanager
@@ -77,7 +79,7 @@ async def lifespan(app: FastAPI):
         # Your processing logic here
         return {
             "success": True,
-            "message_id": sqs_message.shi,
+            "message_id": sqs_message.payload.shipment_id,
             "should_delete": True
         }
     

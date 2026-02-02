@@ -6,8 +6,9 @@ anyio==4.12.0
 argon2-cffi==25.1.0
 argon2-cffi-bindings==25.1.0
 aws-lambda-powertools==2.43.0
-boto3==1.42.16
+boto3==1.40.61
 botocore==1.42.16
+captcha==0.7.1
 certifi==2025.11.12
 cffi==2.0.0
 charset-normalizer==3.4.4
@@ -22,6 +23,7 @@ fastapi==0.125.0
 geoalchemy2==0.18.1
 greenlet==3.3.0
 h11==0.16.0
+httpx>=0.28.0
 idna==3.11
 iniconfig==2.3.0
 Jinja2==3.1.6
@@ -34,6 +36,7 @@ packaging==25.0
 passlib==1.7.4
 pluggy==1.6.0
 psycopg2-binary==2.9.11
+pwdlib==0.3.0
 pyasn1==0.6.1
 pycparser==2.23
 pydantic==2.12.5
