@@ -12,6 +12,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
+from mangum import Mangum
 
 from src.aws_sqs_client.schema import SQSMessageConsume
 from src.aws_sqs_client.sqs_client import SQSClient, SQSMessage
@@ -35,7 +36,7 @@ from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 from src.services.payment import PaymentService
 from src.services.payment_fulfillment_service import PaymentFulfillmentService
-
+import src.load_secrets
 
 
 @asynccontextmanager
@@ -107,6 +108,16 @@ app = FastAPI(
 )
 
 
+# Lambda handler
+# Initialize Mangum globally
+asgi_handler = Mangum(app, lifespan="auto")
+
+# Lambda entry point
+def handler(event, context):
+    """
+    AWS Lambda handler for ALB integration using Mangum
+    """
+    return asgi_handler(event, context)
 
 # ============================================================================
 # Middleware for Basic Auth (Simpler approach)
