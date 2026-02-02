@@ -32,7 +32,7 @@ router = APIRouter(
     description="Access assigned shipments for the transporter",
 )
 def get_assignments(
-    user=Depends(require_roles(Roles.TRANSPORTER)),
+    user=Depends(require_roles(Roles.TRANSPORTER)), #FIXME USE USERTYPEENUM FOR CONSISTENCY
 ):
     return {
         "message": "Access granted to transporter assignments",
