@@ -113,7 +113,7 @@ def list_users(
 
     return UserPaginatedResponse(
         status=True,
-        message="Trucks fetched successfully",
+        message="User fetched successfully",
         items=items,
         total=total,
         page=page,
