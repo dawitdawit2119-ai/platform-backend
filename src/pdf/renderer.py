@@ -20,8 +20,13 @@ def render_pdf(template_name: str, context: dict) -> bytes:
     
     logo_path = (BASE_DIR / "assets/logo.png").as_uri()
     stamp_path = (BASE_DIR / "assets/stamp.png").as_uri()
-    styles_path = (BASE_DIR / "assets/styles.css").as_uri()
+    # Decide stylesheet based on content type
+    content_type = context.get("content", {}).get("type")
 
+    if content_type == "INVOICE":
+        styles_path = (BASE_DIR / "assets/invoicestyle.css").as_uri()
+    else:
+        styles_path = (BASE_DIR / "assets/styles.css").as_uri()
     html_str = env.get_template(template_name).render(
         **context,
         logo_path=logo_path,
