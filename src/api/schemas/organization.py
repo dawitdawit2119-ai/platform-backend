@@ -46,7 +46,7 @@ class OrganizationCreate(OrganizationBase):
     @model_validator(mode="after")
     def validate_required_fields(self):
     
-        if self.type != OrganizationTypeEnum.SYSTEM and not self.name:
+        if not self.name:
             raise ValueError("name is required for non-system organizations")
         return self
 
