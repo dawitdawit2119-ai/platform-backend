@@ -582,8 +582,12 @@ async def upload_ship_item_document(
         )
     
     # Shipment must be in progress or completed
+     # Shipment must be in progress or completed
     if ship.status not in [
-        ShipStatusEnum.ACCEPTED_BY_SHIPPER
+        ShipStatusEnum.READY_FOR_PICKUP,
+        ShipStatusEnum.IN_TRANSIT, 
+        ShipStatusEnum.DELIVERED,
+        ShipStatusEnum.COMPLETED
     ]:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

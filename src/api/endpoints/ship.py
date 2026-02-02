@@ -362,7 +362,8 @@ def list_assigned_ship_for_transporter(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
     organization_id: int = Depends(get_current_user_tenant),
-    repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
+    repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    ship_document_repo: ShipDocumentRepository = Depends(get_ship_document_repo)
 ):
     items, total, page, per_page, pages = repo.list_ships_by_transporter(transporter_id=organization_id, page=page, per_page=per_page)
     pages = max(pages, 1)  # Ensure pages is at least 1
@@ -384,7 +385,6 @@ def get_ship_by_transporter(
     repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository))
 ):
     return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
-
 
 @cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
 def get_price_qoute_for_ship(

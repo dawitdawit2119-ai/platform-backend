@@ -16,6 +16,7 @@ from src.domain.enums.ship import ShipStatusEnum
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.enums.truck import TruckAxleTypeEnum, TruckStatusEnum, TruckTypeEnum
+from src.api.schemas.ship_document import ShipDocumentResponse
 
 # Facility
 
@@ -251,6 +252,7 @@ class ShipTransporterResponse(BaseModel):
 
     ship_items: List[ShipItemResponse] = []
     containers: List[ContainerResponse] = []
+    ship_documents: List[ShipDocumentResponse] = []
 
     class Config:
         from_attributes = True
