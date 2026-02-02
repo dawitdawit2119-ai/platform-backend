@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
 from src.core.security.password import hash_password
-from src.core.security.dependencies import admin_or_cs
+from src.core.security.dependencies import admin_or_cs #FIXME
 
 from src.api.schemas.user import UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum

@@ -65,13 +65,7 @@ class PaginatedResponse(BaseModel):
     status: bool = Field(default=True)
     message: Optional[str] = None
 
-    total: int = Field(..., ge=0)
-    page: int = Field(..., ge=1)
-    per_page: int = Field(..., ge=1)
-    pages: int = Field(..., ge=1)
-
-    @model_validator(mode="after")
-    def validate_pagination(self):
-        if self.page > self.pages and self.pages != 0:
-            raise ValueError("page cannot be greater than pages")
-        return self
+    total: int
+    page: int
+    per_page: int
+    pages: int
