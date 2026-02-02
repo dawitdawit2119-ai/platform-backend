@@ -4,7 +4,7 @@ from src.api.endpoints import (
     container,
     health,
     auth,
-    document,
+    # document,
     shipper,
     transporter,
     truck,
@@ -35,7 +35,7 @@ api_router.include_router(driver.router, prefix="/driver", tags=["Driver"])
 api_router.include_router(price_quote.router, prefix="/price-quote", tags=["PriceQuote"])
 api_router.include_router(organization.router, prefix="/organization", tags=["Organization"])
 api_router.include_router(user.router, prefix="/user", tags=["User"])
-api_router.include_router(document.router, prefix="/document", tags=["Document"])
+# api_router.include_router(document.router, prefix="/document", tags=["Document"])
 api_router.include_router(gps_devices.router, prefix="/gps-devices", tags=["GPS Devices"])
 api_router.include_router(container.router, prefix="/container", tags=["Container"])
 api_router.include_router(ship.router, prefix="/ship", tags=["Ship"])
