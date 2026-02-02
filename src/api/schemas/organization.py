@@ -47,7 +47,7 @@ class OrganizationCreate(OrganizationBase):
     def validate_required_fields(self):
     
         if not self.name:
-            raise ValueError("name is required for non-system organizations")
+            raise ValueError("name is required")
         return self
 
 # Update
