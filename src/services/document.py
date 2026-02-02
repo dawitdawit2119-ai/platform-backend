@@ -36,6 +36,7 @@ class DocumentService:
         return DocumentResponse(
             id = doc.id,
             document_type = doc.document_type,
+            status=doc.status,
             file_path = doc.file_path,
             truck_id=doc.truck_id if hasattr(doc, "truck_id") else None,
             driver_id=doc.driver_id if hasattr(doc, "driver_id") else None,
