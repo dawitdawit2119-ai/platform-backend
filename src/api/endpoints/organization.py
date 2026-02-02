@@ -3,7 +3,7 @@ from pydantic import EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional
 
-from src.api.schemas.document import DocumentResponse
+from src.api.schemas.document import DocumentCSUpdateRequest, DocumentResponse,DocumentPaginatedResponse
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.schemas.organization import OrganizationPaginatedResponse, OrganizationRead, OrganizationCreate, OrganizationUpdate
 from src.core.api_utils import build_filters
@@ -25,6 +25,7 @@ router = APIRouter()
 
 get_organization_repo = get_user_aware_repository(OrganizationRepository)
 get_document_repo = get_tenant_aware_repository(DocumentRepository)
+get_user_aware_document_repo = get_user_aware_repository(DocumentRepository)
 
 
 @router.post("/", dependencies=[Depends(cs_only)],
@@ -251,3 +252,74 @@ async def delete_document(
     if not success:
         raise HTTPException(status_code=404, detail="Document not found or already deleted")
     return None
+
+
+
+@router.get("/documents/all", dependencies=[Depends(cs_only)],response_model=DocumentPaginatedResponse)
+def list_documents_for_cs(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    document_type:Optional[DocumentTypeEnum] = None,
+    status: Optional[DocumentStatusEnum] = None,
+    entity_type:Optional[DocumentEntityType] = None,
+    organization_id: Optional[int] = None,
+    repo: DocumentRepository = Depends(get_user_aware_document_repo),
+):
+    filters = build_filters(
+        organization_id=organization_id,
+        status=status.value if status else None,
+        document_type=document_type.value if document_type else None,
+        entity_type=entity_type.value if entity_type else None,
+    )
+
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+
+    return DocumentPaginatedResponse(
+        status=True,
+        message="documents fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
+
+
+@router.get(
+    "/documents/single/{document_id}",
+    dependencies=[Depends(cs_only)],
+    response_model=DocumentResponse,  # or a pydantic response model if you prefer
+    status_code=status.HTTP_200_OK,
+    summary="Get document attached to Organization for cs",
+)
+async def get_single_document_for_cs(
+    document_id: int,
+    repo_document: DocumentRepository = Depends(get_user_aware_document_repo),
+):
+    document = repo_document.get(id = document_id)
+
+    return await DocumentService.to_document_response(doc=document)
+
+
+@router.patch(
+    "/documents/single/{document_id}",
+    dependencies=[Depends(cs_only)],
+    summary="Update document for cs",
+)
+async def update_document_for_cs(
+    document_id: int,
+    payload: DocumentCSUpdateRequest,
+    repo_document: DocumentRepository = Depends(get_user_aware_document_repo),
+):
+    document: Document = repo_document.get(id=document_id)
+
+    document.status = payload.status
+
+    # update rejection_reason only if provided
+    if payload.rejection_reason is not None:
+        document.rejection_reason = payload.rejection_reason
+
+    repo_document.commit()
+    repo_document.refresh(document)
+    return document
+
