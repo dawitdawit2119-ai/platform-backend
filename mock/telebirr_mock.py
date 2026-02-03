@@ -13,7 +13,7 @@ import hashlib
 from mock.html_file import build_telebirr_payment_html
 from src.aws_sqs_client.dependencies import get_sqs_client
 from src.aws_sqs_client.sqs_client import SQSClient
-
+from src.core.settings.settings import settings
 
 router = APIRouter()
 
@@ -78,7 +78,7 @@ async def create_order(request: CreateOrderRequest):
         "code": 200,
         "msg": "ok",
         "data": {
-            "paymentUrl": f"http://localhost:8000/api/v1/telebirr/mock-payment/{prepay_id}",
+            "paymentUrl": f"{settings.base_url}/api/v1/telebirr/mock-payment/{prepay_id}",
             "originalPaymentUrl": payment_url,
             "prepayId": prepay_id,
             "outTradeNo": "request.outTradeNo"

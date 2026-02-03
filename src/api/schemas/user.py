@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from pydantic import (
     BaseModel,
@@ -11,6 +11,7 @@ from pydantic import (
     model_validator,
 )
 
+from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.domain.regex.regex import PASSWORD_REGEX, USERNAME_REGEX, RESERVED_USERNAMES, E164_PHONE_REGEX
 
@@ -130,3 +131,36 @@ class TransporterUserBase(UserProfileBase):
 
 class ShipperUserBase(UserProfileBase):
     model_config = ConfigDict(from_attributes=True)
+
+
+
+# ───────────────────────────────────────────────
+# 1. Base schema (common fields for read/update)
+# ───────────────────────────────────────────────
+class UserBase(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    username: str = Field(..., min_length=3, max_length=255)
+    email: EmailStr = Field(..., max_length=255)
+    phone: Optional[str] = Field(None, max_length=20, pattern=r"^\+?\d{7,15}$")
+    first_name: Optional[str] = Field(None, max_length=100)
+    last_name: Optional[str] = Field(None, max_length=100)
+    user_type: UserTypeEnum
+    status: UserStatusEnum = UserStatusEnum.ACTIVE
+    organization_id: Optional[int] = None
+
+# ───────────────────────────────────────────────
+# 4. Response / Read schema (without password)
+# ───────────────────────────────────────────────
+class UserRead(UserBase):
+    id: int
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
+
+    # If you use AuditMixin that adds created_by / updated_by etc.
+    # created_by: Optional[int] = None
+    # updated_by: Optional[int] = None
+
+    model_config = ConfigDict(from_attributes=True)
+
+class UserPaginatedResponse(PaginatedResponse):
+    items: List[UserRead]

@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     cors_origins: List[str]
     swagger_password: str
     swagger_username: str
+    base_url: str
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", )
 
 
