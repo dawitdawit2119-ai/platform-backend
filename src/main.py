@@ -112,14 +112,8 @@ app = FastAPI(
 
 # Lambda handler
 # Initialize Mangum globally
-asgi_handler = Mangum(app)
+handler = Mangum(app, binary_support=True)
 
-# Lambda entry point
-def handler(event, context):
-    """
-    AWS Lambda handler for ALB integration using Mangum
-    """
-    return asgi_handler(event, context)
 
 # ============================================================================
 # Middleware for Basic Auth (Simpler approach)
