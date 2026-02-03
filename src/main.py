@@ -55,8 +55,8 @@ async def lifespan(app: FastAPI):
         db.close()
 
         # Start background processor
-    sqs_client = SQSClient()
-    await sqs_client.connect()
+    # sqs_client = SQSClient()
+    # await sqs_client.connect()
     
     # async def message_handler(message: SQSMessageConsume) -> Dict[str, Any]:
     #     """Your message processing logic"""
@@ -64,40 +64,40 @@ async def lifespan(app: FastAPI):
     #     # Your business logic here
     #     return {"status": "processed", "message": message}
 
-    async def message_handler(message: str) -> Dict[str, Any]:
-        """Changed signature - now accepts SQSMessageConsume"""
-        # Access structured message properties
+    # async def message_handler(message: str) -> Dict[str, Any]:
+    #     """Changed signature - now accepts SQSMessageConsume"""
+    #     # Access structured message properties
 
-        sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
+    #     sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
         
-        payment_service: PaymentService = PaymentService()
-        fulfillment_service = PaymentFulfillmentService()
+    #     payment_service: PaymentService = PaymentService()
+    #     fulfillment_service = PaymentFulfillmentService()
 
-        payment = payment_service.update_payment_status(request=sqs_message)
-        if payment:
-            fulfillment_service.start_ship_items(payment)
-        # Your processing logic here
-        return {
-            "success": True,
-            "message_id": sqs_message.payload.shipment_id,
-            "should_delete": True
-        }
+    #     payment = payment_service.update_payment_status(request=sqs_message)
+    #     if payment:
+    #         fulfillment_service.start_ship_items(payment)
+    #     # Your processing logic here
+    #     return {
+    #         "success": True,
+    #         "message_id": sqs_message.payload.shipment_id,
+    #         "should_delete": True
+    #     }
     
-    global _processor
-    _processor = SQSProcessor(sqs_client, message_handler)
+    # global _processor
+    # _processor = SQSProcessor(sqs_client, message_handler)
     
-    # Start consumer in background
-    consumer_task = asyncio.create_task(_processor.start_consuming())
+    # # Start consumer in background
+    # consumer_task = asyncio.create_task(_processor.start_consuming())
     
     yield
     # Code after yield runs during application shutdown (optional)
 
     # Shutdown
     # logger.info("Shutting down...")
-    if _processor:
-        await _processor.stop()
-    consumer_task.cancel()
-    await sqs_client.close()
+    # if _processor:
+    #     await _processor.stop()
+    # consumer_task.cancel()
+    # await sqs_client.close()
 
 app = FastAPI(
     title="Platform Backend API",
@@ -112,7 +112,7 @@ app = FastAPI(
 
 # Lambda handler
 # Initialize Mangum globally
-asgi_handler = Mangum(app, lifespan="auto")
+asgi_handler = Mangum(app)
 
 # Lambda entry point
 def handler(event, context):
