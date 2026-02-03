@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import EmailStr
 from sqlalchemy.ext.asyncio import AsyncSession
-from typing import List, Optional
+from typing import List, Optional,Annotated
 
 from src.api.schemas.document import DocumentCSUpdateRequest, DocumentResponse,DocumentPaginatedResponse
 from src.api.schemas.generic import GenericCUDResponse
@@ -323,3 +323,55 @@ async def update_document_for_cs(
     repo_document.refresh(document)
     return document
 
+
+
+@router.post(
+    "/documents/test",
+    dependencies=[Depends(shipper_or_transporter)],
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload a single document attached to organization (transporter/shipper)",
+)
+async def upload_document_test(
+    document_type: Annotated[DocumentTypeEnum, Form(...)],
+    file: Annotated[UploadFile, File(...)],
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_document: DocumentRepository = Depends(get_document_repo),
+    repo: OrganizationRepository = Depends(get_organization_repo)
+):
+    org: Organization = repo.get(id = organization_id)
+
+    # TODO REFACTOR
+    if org.type == OrganizationTypeEnum.SHIPPER:
+        if document_type not in [DocumentTypeEnum.TRADE_LICENCE,
+                          DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID,
+                          DocumentTypeEnum.OTHER]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bad request"
+            )
+
+    if org.type == OrganizationTypeEnum.TRANSPORTER:
+        if document_type not in [DocumentTypeEnum.TRADE_LICENCE,
+                          DocumentTypeEnum.OTHER]:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Bad request"
+            )
+
+    if repo_document.hasApprovedDocumentType(documenr_type=document_type):
+        raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Already exist"
+            )
+        
+    file_ext = validate_extension_from_filename(file.filename)
+
+    # Create Document record
+    document = {
+        "document_type": document_type,
+        "file_path": str(await DocumentService.save_on_aws(file=file)),
+        "entity_type": DocumentEntityType.ORGANIZATION,
+        "file_ext":file_ext,
+        "status":DocumentStatusEnum.APPROVED
+    }
+    return repo_document.create(document)
