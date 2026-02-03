@@ -46,7 +46,7 @@ api_router.include_router(ship.public_router, prefix="/track", tags=["Tracking"]
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"])
 api_router.include_router(payment.router, prefix="/payment", tags=["Payment"])
 
-if settings.env == Environment.LOCAL:
+if settings.env == Environment.LOCAL or settings.env == Environment.DEV:
     api_router.include_router(telebirr_mock.router, prefix="/telebirr", tags=["TeleBirr-Mock"])
 
 # Protected routes
