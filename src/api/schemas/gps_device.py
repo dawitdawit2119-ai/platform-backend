@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime,timezone
 from typing import List, Optional
 
 from pydantic import (
@@ -41,16 +41,26 @@ class GPSDeviceBase(BaseModel):
     @field_validator("last_synced_at")
     @classmethod
     def last_sync_not_future(cls, v: datetime) -> datetime:
-        if v > datetime.utcnow():
+        # Ensure v is UTC-aware
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if v > now:
             raise ValueError("last_synced_at cannot be in the future")
         return v
 
     @field_validator("expire_date")
     @classmethod
     def expire_date_not_past(cls, v: datetime) -> datetime:
-        if v <= datetime.utcnow():
+        # Ensure v is UTC-aware
+        if v.tzinfo is None:
+            v = v.replace(tzinfo=timezone.utc)
+        now = datetime.now(timezone.utc)
+        if v <= now:
             raise ValueError("expire_date must be a future date")
         return v
+
+
 
 # Create
 
@@ -82,6 +92,8 @@ class GPSDeviceUpdate(BaseModel):
         description="Set to null to unlink, or provide truck_id to assign",
     )
 
+    # Validators
+
     @field_validator("external_device_id", "imei_number")
     @classmethod
     def optional_not_blank(cls, v: Optional[str]) -> Optional[str]:
@@ -92,17 +104,26 @@ class GPSDeviceUpdate(BaseModel):
     @field_validator("last_synced_at")
     @classmethod
     def optional_last_sync_not_future(cls, v: Optional[datetime]) -> Optional[datetime]:
-        if v and v > datetime.utcnow():
-            raise ValueError("last_synced_at cannot be in the future")
+        if v:
+            # Convert v to UTC-aware if naive
+            if v.tzinfo is None:
+                v = v.replace(tzinfo=timezone.utc)
+            now = datetime.now(timezone.utc)
+            if v > now:
+                raise ValueError("last_synced_at cannot be in the future")
         return v
 
     @field_validator("expire_date")
     @classmethod
     def optional_expire_date_not_past(cls, v: Optional[datetime]) -> Optional[datetime]:
-        if v and v <= datetime.utcnow():
-            raise ValueError("expire_date must be a future date")
+        if v:
+            # Convert v to UTC-aware if naive
+            if v.tzinfo is None:
+                v = v.replace(tzinfo=timezone.utc)
+            now = datetime.now(timezone.utc)
+            if v <= now:
+                raise ValueError("expire_date must be a future date")
         return v
-
 # Response
 
 class GPSDeviceResponse(GPSDeviceBase):

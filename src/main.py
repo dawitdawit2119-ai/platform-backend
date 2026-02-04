@@ -1,3 +1,5 @@
+import src.load_secrets
+
 import asyncio
 import base64
 from contextlib import asynccontextmanager
@@ -12,6 +14,7 @@ from fastapi.openapi.utils import get_openapi
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 import secrets
+from mangum import Mangum
 
 from src.aws_sqs_client.schema import SQSMessageConsume
 from src.aws_sqs_client.sqs_client import SQSClient, SQSMessage
@@ -76,7 +79,7 @@ async def lifespan(app: FastAPI):
         # Your processing logic here
         return {
             "success": True,
-            "message_id": sqs_message.shi,
+            "message_id": sqs_message.payload.shipment_id,
             "should_delete": True
         }
     
@@ -106,6 +109,10 @@ app = FastAPI(
     openapi_url=None
 )
 
+
+# Lambda handler
+# Initialize Mangum globally
+handler = Mangum(app, binary_support=True)
 
 
 # ============================================================================

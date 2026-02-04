@@ -1,12 +1,14 @@
 
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 from sqlalchemy.exc import IntegrityError
+from src.core.api_utils import build_filters
 from src.core.security.password import hash_password
 from src.core.security.dependencies import admin_or_cs #FIXME
 
-from src.api.schemas.user import UserProfileBase, UserRegisterBase, UserRegisterResponse
+from src.api.schemas.user import UserPaginatedResponse, UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.models.models import BackOffice, ShipperUser, TransporterUser, User
 from src.repositories.dependencies import get_repository, get_user_aware_repository
@@ -88,3 +90,33 @@ def register_user(
         backoffice_user_repo.create(profile.model_dump())
 
     return new_user
+
+
+
+@router.get("/", response_model=UserPaginatedResponse)
+def list_users(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    email: Optional[str] = None,
+    user_type: Optional[UserTypeEnum] = None,
+    status: Optional[UserStatusEnum] = None,
+    organization_id: Optional[int] = None,
+    repo: UserRepository = Depends(get_user_repo)
+):
+    filters = build_filters(
+        status=status.name if status else status,
+        email=email,
+        user_type=user_type.name if user_type else user_type,
+        organization_id=organization_id)
+    
+    items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
+
+    return UserPaginatedResponse(
+        status=True,
+        message="User fetched successfully",
+        items=items,
+        total=total,
+        page=page,
+        pages=pages,
+        per_page=per_page
+    )
