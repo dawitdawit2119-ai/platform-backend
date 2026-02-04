@@ -1,5 +1,6 @@
 # services/file_service.py
 
+import os
 import uuid
 from pathlib import Path
 from typing import Set
@@ -13,8 +14,8 @@ from src.models.models import Document, ShipDocument, ShipItemDocument
 from src.services.s3_service import S3FileService
 
 ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg",".png"}
-# Directory to store uploaded files (change to S3 or cloud storage in production)
-UPLOAD_DIR = Path("uploads/documents")
+# Lambda has read-only FS except /tmp
+UPLOAD_DIR = Path("/tmp/uploads/documents") if os.environ.get("AWS_LAMBDA_FUNCTION_NAME") else Path("uploads/documents")
 UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 s3_service = S3FileService()
