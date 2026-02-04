@@ -165,7 +165,7 @@ def list_priced_ship_items_for_shipper(
             transporter_groups[transporter_id] = {
                 "transporter_id": transporter_id,
                 "ship_items": [],
-                "total_price": 0.0,
+                "total_price": Decimal("0.0"),
                 "total_containers": 0,
                 "currency": item.currency,
                 "pickup_date": ship.pickup_date if ship else None,
@@ -856,7 +856,10 @@ async def complete_ship_item(
     containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
     
     if ship_item.status != ShipItemStatusEnum.STARTED:
-        raise HTTPException(f"Invalid status")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid status. Ship item must be in STARTED status to complete."
+        )
 
     for container in containers:
         if container.is_returning:    
@@ -865,20 +868,29 @@ async def complete_ship_item(
                 ship_item_id=ship_item_id,
                 status=DocumentStatusEnum.APPROVED,
                 document_type=ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT
-            ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT} not fulfiled")
+            ): raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT} not fulfilled for returning container {container.id}"
+            )
     
     if not repo_ship_item_document.exists_ship_item_document(
         ship_item_id=ship_item_id,
         status=DocumentStatusEnum.APPROVED,
         document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY
-        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY} not fulfiled")
+        ): raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY} not fulfilled"
+        )
 
     
     if not repo_ship_item_document.exists_ship_item_document(
         ship_item_id=ship_item_id,
         status=DocumentStatusEnum.APPROVED,
         document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT
-        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT} not fulfiled")
+        ): raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT} not fulfilled"
+        )
 
 
     repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
