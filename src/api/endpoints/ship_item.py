@@ -854,7 +854,7 @@ async def complete_ship_item(
     containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
     
     if ship_item.status != ShipItemStatusEnum.STARTED:
-        raise HTTPException(f"Invalid status")
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED status")
 
     for container in containers:
         if container.is_returning:    
@@ -863,20 +863,21 @@ async def complete_ship_item(
                 ship_item_id=ship_item_id,
                 status=DocumentStatusEnum.APPROVED,
                 document_type=ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT
-            ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT} not fulfiled")
+            ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT.value} not fulfilled for returning container {container.id}")
     
     if not repo_ship_item_document.exists_ship_item_document(
         ship_item_id=ship_item_id,
         status=DocumentStatusEnum.APPROVED,
         document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY
-        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY} not fulfiled")
-
+        ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY.value} not fulfilled")
+    
     
     if not repo_ship_item_document.exists_ship_item_document(
         ship_item_id=ship_item_id,
         status=DocumentStatusEnum.APPROVED,
         document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT
-        ): raise HTTPException(f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT} not fulfiled")
+        ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT.value} not fulfilled")
 
 
     repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
