@@ -74,3 +74,4 @@ def downgrade() -> None:
     op.drop_column('location_log', 'latitude')
     op.drop_column('location_log', 'device_id')
     op.drop_column('location_log', 'truck_id')
+    # ### end Alembic commands ###
