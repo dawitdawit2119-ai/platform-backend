@@ -1,3 +1,6 @@
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
 import src.load_secrets
 
 import asyncio
@@ -103,11 +106,38 @@ app = FastAPI(
     title="Platform Backend API",
     description="Platform Backend API",
     version="1.0.0",
-    lifespan=lifespan,
+    # lifespan=lifespan,
     docs_url=None,
     redoc_url=None,
     openapi_url=None
 )
+
+
+# Get current working directory (like python -m http.server does)
+# CURRENT_DIR = Path.cwd()
+# Mount the current directory to serve ALL files
+# html=True makes index.html served at root (like python -m http.server)
+BASE_DIR = Path(__file__).resolve().parent
+app.mount("/files", StaticFiles(directory=BASE_DIR), name="static")
+
+@app.get("/pay/{full_path:path}")
+async def serve_any_file21(full_path: str):
+    """Serve any file from current directory - exact match for python -m http.server"""
+    file_path = BASE_DIR / full_path
+    
+    # If it's a directory, redirect to directory listing
+    if file_path.is_dir():
+        return RedirectResponse(url=f"/files/{full_path}/")
+    
+    # If file exists, serve it
+    if file_path.is_file():
+        return FileResponse(file_path)
+    
+    return {"error": "File not found"}
+
+
+
+
 
 
 # Lambda handler
@@ -118,10 +148,10 @@ handler = Mangum(app)
 # ============================================================================
 # Middleware for Basic Auth (Simpler approach)
 # ============================================================================
-
+"""
 @app.middleware("http")
 async def basic_auth_middleware(request: Request, call_next):
-    """Middleware to handle Basic Authentication for Swagger endpoints"""
+    #Middleware to handle Basic Authentication for Swagger endpoints
     # Only protect Swagger endpoints when enabled
     if settings.env != Environment.LOCAL and request.url.path in ["/docs", "/redoc", "/openapi.json"]:
         # Check for Authorization header
@@ -169,6 +199,7 @@ async def basic_auth_middleware(request: Request, call_next):
             )
     
     return await call_next(request)
+"""
 
 # ============================================================================
 # Swagger Documentation Endpoints

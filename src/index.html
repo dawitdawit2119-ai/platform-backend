@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <title>Open Payment</title>
+</head>
+<body>
+  <button id="btn">Open Payment</button>
+
+  <script>
+
+    const urlToParse = window.location.search.replace("?url=","")
+    console.log(urlToParse);
+    // Paste your raw values here (unencoded):
+    // const urlToParse = "https://superapp.ethiomobilemoney.et:38443/payment/web/paygate?appid=1508252520064004&merch_code=515007&nonce_str=5CHCw1djUftzjmYKZgBpbb5ewgbXR7ln&prepay_id=1381372194c4d5a21d82bd44a314ec0426a009&timestamp=1770290360&sign_type=SHA256WithRSA&sign=TNhcE98fLqAd4LrMa9qlQzXzpCEpepmzGemy+IdM6CvqdOI2flXLFME/U0qWJBtpYWFV5I74i/34IoWhT+3MHKmslyvARBj7FFVyiDc8tHcr2rBQd2bwzt25jiaE2y1uyKhHRB0CGmbNcgXSEFHba5RiOvvI3svoLjJ6zk6uHfQQ5JQx4OoE0TkPkG13OUwbeHYHWZqLzMK/75L9KgbgNPK40vM1EBmkipKOkDBLsgAtf0teqDjM2qotwLMkqtc90+Aa+TTR3fyaLP/tdqFBCo8WDhI3JYACjC56U2mg9oNGuHNIOVc+w8Y5okVLnBjNau11ZGKv6EuhruDf1tWr0g==&version=1.0&trade_type=Checkout";
+    /**
+     * Parses a URL and extracts its query string parameters into an object.
+     * This custom parser correctly handles values that contain special characters
+     * like '+' which standard parsers might misinterpret as spaces.
+     * @param {string} urlString The URL to parse.
+     * @returns {object} An object of the query parameters.
+     */
+    function parseUrlParams(urlString) {
+      const params = {};
+      const queryString = urlString.split('?')[1];
+      if (!queryString) {
+        return params;
+      }
+
+      for (const pair of queryString.split('&')) {
+        const eqIndex = pair.indexOf('=');
+        if (eqIndex === -1) {
+          params[decodeURIComponent(pair)] = '';
+          continue;
+        }
+        const key = decodeURIComponent(pair.substring(0, eqIndex));
+        const value = decodeURIComponent(pair.substring(eqIndex + 1));
+        params[key] = value;
+      }
+      return params;
+    }
+
+    const params = parseUrlParams(urlToParse);
+    console.log('params', params)
+    function buildUrl(base, params) {
+      const usp = new URLSearchParams();
+      for (const [k, v] of Object.entries(params)) {
+        usp.append(k, v); // URLSearchParams handles encoding safely
+      }
+      console.log('usp', usp)
+      return `${base}?${usp.toString()}`;
+    }
+
+    function openPay() {
+      // const safeUrl = buildUrl(base, params);
+      // Open the URL in a new tab. This should be called from a user-initiated
+      // event (like a click) to avoid being blocked by popup blockers.
+      window.open(urlToParse, '_blank');
+    }
+
+    document.getElementById('btn').addEventListener('click', openPay);
+  </script>
+</body>
+</html>
