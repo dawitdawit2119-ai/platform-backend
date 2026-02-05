@@ -46,8 +46,8 @@ async def database_exception_handler(
 
 async def http_exception_handler(request: Request, exc: HTTPException):
     logger.warning(
-        "HTTPException",
-        extra={"path": request.url.path, "status_code": exc.status_code},
+        f"HTTPException: {exc.detail}",
+        extra={"path": request.url.path, "status_code": exc.status_code, "detail": str(exc.detail)},
     )
 
     return JSONResponse(

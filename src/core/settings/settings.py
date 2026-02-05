@@ -39,7 +39,25 @@ class Settings(BaseSettings):
     SQS_WAIT_TIME_SECONDS: int = 20
     SQS_MAX_NUMBER_OF_MESSAGES: int = 10
 
-    cors_origins: List[str]
+    cors_origins: str = "http://localhost:3000,http://localhost:5173"
+    
+    def get_cors_origins(self) -> List[str]:
+        """Parse comma-separated CORS_ORIGINS into list."""
+        if not self.cors_origins:
+            return []
+        # Handle wildcard
+        origins = [x.strip() for x in self.cors_origins.split(",") if x.strip()]
+        # If "*" is in the list, return empty list (will use allow_origin_regex instead)
+        if "*" in origins:
+            return []
+        return origins
+    
+    def should_allow_all_origins(self) -> bool:
+        """Check if CORS should allow all origins (wildcard)."""
+        if not self.cors_origins:
+            return False
+        origins = [x.strip() for x in self.cors_origins.split(",") if x.strip()]
+        return "*" in origins or self.env in (Environment.DEV, Environment.LOCAL)
     swagger_password: str
     swagger_username: str
     base_url: str

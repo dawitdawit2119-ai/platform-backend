@@ -37,13 +37,17 @@ class S3FileService:
     }
 
     def __init__(self):
-
+        import os
+        
         session_kwargs = {"region_name": S3_REGION}
-        if AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY:
-            session_kwargs.update({
-                "aws_access_key_id": AWS_ACCESS_KEY_ID,
-                "aws_secret_access_key": AWS_SECRET_ACCESS_KEY,
-            })
+        # In Lambda, use IAM role credentials (don't use explicit credentials)
+        # Only use explicit credentials if not in Lambda AND they're provided
+        if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
+            if AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY:
+                session_kwargs.update({
+                    "aws_access_key_id": AWS_ACCESS_KEY_ID,
+                    "aws_secret_access_key": AWS_SECRET_ACCESS_KEY,
+                })
         
         session = boto3.Session(**session_kwargs)
         self.s3_client = session.client("s3")
@@ -108,9 +112,14 @@ class S3FileService:
             )
 
         except (ClientError, BotoCoreError) as exc:
+            import traceback
+            error_msg = str(exc)
+            error_code = getattr(exc, 'response', {}).get('Error', {}).get('Code', 'Unknown')
+            print(f"S3 upload error: {error_code} - {error_msg}")
+            print(traceback.format_exc())
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Failed to upload file to S3",
+                detail=f"Failed to upload file to S3: {error_code} - {error_msg}",
             ) from exc
 
         finally:

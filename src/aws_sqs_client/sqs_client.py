@@ -1,5 +1,6 @@
 import aioboto3
 import json
+import os
 from typing import Dict, Any, Optional, List
 from contextlib import asynccontextmanager
 from fastapi import Depends
@@ -35,12 +36,19 @@ class SQSClient:
         
     async def connect(self):
         """Establish SQS connection"""
-        self._client = await self.session.client(
-            'sqs',
-            region_name=settings.AWS_REGION,
-            aws_access_key_id=settings.aws_access_key_id,
-            aws_secret_access_key=settings.aws_secret_access_key
-        ).__aenter__()
+        # In Lambda, use IAM role credentials (don't pass explicit credentials)
+        client_kwargs = {
+            'service_name': 'sqs',
+            'region_name': settings.AWS_REGION,
+        }
+        
+        # Only use explicit credentials when NOT in Lambda environment
+        if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
+            if settings.aws_access_key_id and settings.aws_secret_access_key:
+                client_kwargs['aws_access_key_id'] = settings.aws_access_key_id
+                client_kwargs['aws_secret_access_key'] = settings.aws_secret_access_key
+        
+        self._client = await self.session.client(**client_kwargs).__aenter__()
         
     async def close(self):
         """Close SQS connection"""

@@ -112,8 +112,7 @@ app = FastAPI(
 
 # Lambda handler
 # Initialize Mangum globally
-
-handler = Mangum(app, binary_support=True)
+handler = Mangum(app)
 
 
 # ============================================================================
@@ -239,14 +238,27 @@ async def get_openapi_json():
 
 
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=settings.cors_origins,
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-    expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
-)
+# Configure CORS middleware
+if settings.should_allow_all_origins():
+    # For dev/local or when "*" is specified, allow all origins using regex
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=r".*",  # Allow all origins
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+    )
+else:
+    # For production, use specific allowed origins
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.get_cors_origins(),
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+    )
 
 
 
