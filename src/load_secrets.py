@@ -123,10 +123,37 @@ def load_secrets_from_aws():
                     # Default fallback to the region we're using for Secrets Manager
                     os.environ['S3_REGION'] = region
             
+            # Handle CORS - support JSON array or comma-separated string, map to CORS_ORIGINS
+            if 'CORS_ORIGINS' in secrets and 'CORS_ORIGINS' not in os.environ:
+                val = secrets['CORS_ORIGINS']
+                if isinstance(val, list):
+                    # Handle ["*"] or ["http://localhost:3000", ...]
+                    os.environ['CORS_ORIGINS'] = ','.join(str(x) for x in val)
+                else:
+                    os.environ['CORS_ORIGINS'] = str(val)
+            elif 'CORS_ALLOWED_ORIGINS' in secrets and 'CORS_ORIGINS' not in os.environ:
+                val = secrets['CORS_ALLOWED_ORIGINS']
+                if isinstance(val, list):
+                    os.environ['CORS_ORIGINS'] = ','.join(str(x) for x in val)
+                else:
+                    os.environ['CORS_ORIGINS'] = str(val)
+            elif 'CORS_ORIGINS' not in os.environ and env == 'DEV':
+                # Default for DEV: allow all origins (wildcard)
+                os.environ['CORS_ORIGINS'] = '*'
+            
+            # Set BASE_URL default if not in secrets or env
+            if 'BASE_URL' not in os.environ:
+                if env == 'DEV':
+                    os.environ['BASE_URL'] = 'https://dev-api.wetruck.ai'
+                elif env == 'PROD':
+                    os.environ['BASE_URL'] = 'https://prod-api.wetruck.ai'
+                else:
+                    os.environ['BASE_URL'] = 'http://localhost:8000'
+            
             # Set defaults for required fields if not in secrets or env
             if 'COMPANY_NAME' not in os.environ:
                 company_name = secrets.get('COMPANY_NAME', 'WeTruck')
-                os.environ['COMPANY_NAME'] = company_name
+                os.environ['COMPANY_NAME'] = str(company_name)
             
             if 'TELEBIRR_INTEGRATION_URL' in secrets and 'TELEBIRR_INTEGRATION_URL' not in os.environ:
                 os.environ['TELEBIRR_INTEGRATION_URL'] = secrets['TELEBIRR_INTEGRATION_URL']

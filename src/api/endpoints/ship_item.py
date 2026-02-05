@@ -162,15 +162,18 @@ def list_priced_ship_items_for_shipper(
             # Find the ship for this transporter's items
             ship = ships.get(item.ship_id)
             
-            transporter_groups[transporter_id] = {
-                "transporter_id": transporter_id,
-                "ship_items": [],
-                "total_price": 0.0,
-                "total_containers": 0,
-                "currency": item.currency,
-                "pickup_date": ship.pickup_date if ship else None,
-                "delivery_date": ship.delivery_date if ship else None,
-            }
+        transporter_groups[transporter_id] = {
+             "transporter_id": transporter_id,
+              "ship_items": [],
+              "total_price": Decimal("0.0"),  
+              "total_containers": 0,
+              "currency": item.currency,
+              "pickup_date": ship.pickup_date if ship else None,
+              "delivery_date": ship.delivery_date if ship else None,
+        }
+
+        transporter_groups[transporter_id]["total_price"] += item.computed_price 
+
         
         # Add ship item to group (without ship-level data)
         transporter_groups[transporter_id]["ship_items"].append(TransporterShipItem.model_validate(item))
