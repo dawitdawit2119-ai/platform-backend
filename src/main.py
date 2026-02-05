@@ -112,6 +112,7 @@ app = FastAPI(
 
 # Lambda handler
 # Initialize Mangum globally
+
 handler = Mangum(app, binary_support=True)
 
 
