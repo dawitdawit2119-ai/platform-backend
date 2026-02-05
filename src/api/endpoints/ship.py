@@ -176,7 +176,6 @@ def list_ships_for_cs(
 
 
     items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
-    pages = max(pages, 1)  # Ensure pages is at least 1
 
     return ShipPaginatedResponse(
         status=True,
