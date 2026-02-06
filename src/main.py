@@ -148,7 +148,7 @@ handler = Mangum(app)
 # ============================================================================
 # Middleware for Basic Auth (Simpler approach)
 # ============================================================================
-"""
+
 @app.middleware("http")
 async def basic_auth_middleware(request: Request, call_next):
     #Middleware to handle Basic Authentication for Swagger endpoints
@@ -199,7 +199,7 @@ async def basic_auth_middleware(request: Request, call_next):
             )
     
     return await call_next(request)
-"""
+
 
 # ============================================================================
 # Swagger Documentation Endpoints
