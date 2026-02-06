@@ -174,6 +174,11 @@ async def upload_document(
     }
     return repo_document.create(document)
 
+# ONLY THIS DOCUMENTS SHOULD RETURN AS ORGANIZATION DOCUMENT
+ALLOWED_DOCUMENT_TYPE = [DocumentTypeEnum.TRADE_LICENCE,
+                          DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID,
+                          DocumentTypeEnum.OTHER]
+ALLOWED_ENTITY_TYPE = [DocumentEntityType.ORGANIZATION]
 
 @router.get(
     "/documents/list",
@@ -187,7 +192,16 @@ async def list_documents(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org: Organization = repo.get(id = organization_id)
-    return list(filter(lambda doc: not doc.deleted, org.documents))
+    return list(
+    filter(
+        lambda doc: (
+            not doc.deleted
+            and doc.entity_type in ALLOWED_ENTITY_TYPE
+            and doc.document_type in ALLOWED_DOCUMENT_TYPE
+        ),
+        org.documents
+    )
+)
 
 @router.get(
     "/documents/{document_id}/get",
@@ -203,7 +217,9 @@ async def get_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
-    document = repo_document.get(id = document_id)
+    # document = repo_document.get(id = document_id)
+    document = repo_document.get_allowed(id = document_id, allowed_document_types=ALLOWED_DOCUMENT_TYPE,  
+                   allowed_entity_types= ALLOWED_ENTITY_TYPE)
 
     return await DocumentService.to_document_response(doc=document)
 
@@ -222,7 +238,8 @@ async def update_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
-    document: Document = repo_document.get(id= document_id)
+    document: Document = repo_document.get_allowed(id = document_id, allowed_document_types=ALLOWED_DOCUMENT_TYPE,  
+                allowed_entity_types= ALLOWED_ENTITY_TYPE)
     if file:
         file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
@@ -248,6 +265,8 @@ async def delete_document(
     repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     org = repo.get(id = organization_id)
+    document: Document = repo_document.get_allowed(id = document_id, allowed_document_types=ALLOWED_DOCUMENT_TYPE,  
+            allowed_entity_types= ALLOWED_ENTITY_TYPE)
     success = repo_document.soft_delete(id = document_id) 
     if not success:
         raise HTTPException(status_code=404, detail="Document not found or already deleted")
