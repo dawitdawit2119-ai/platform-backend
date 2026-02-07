@@ -80,6 +80,7 @@ class ContainerCreate(BaseModel):
     sequencing_priority: Optional[int] = Field(None, ge=1, le=10)
     recommended_truck_type: Optional[TruckTypeEnum] = None
     is_returning: bool
+    ship_id: Optional[int] = None
 
     @field_validator("container_number")
     @classmethod
