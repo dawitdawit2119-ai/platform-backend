@@ -133,7 +133,7 @@ def create_order(
     )
 
     
-    title = "Commission payment for " + str(order_create.payment_id).zfill(10)
+    title = "Commission Payment"
     if not payment_ship:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,

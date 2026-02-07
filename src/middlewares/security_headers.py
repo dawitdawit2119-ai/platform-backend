@@ -11,7 +11,7 @@ from src.core.settings.env import Environment
 BYPASS_PREFIXES = [
     "/pay/",
     "/webhooks/",
-    "/ingest/",
+    "/ingest/"
 ]
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

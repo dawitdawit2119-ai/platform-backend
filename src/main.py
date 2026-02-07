@@ -142,8 +142,11 @@ async def serve_any_file21(full_path: str):
 
 # Lambda handler
 # Initialize Mangum globally
-handler = Mangum(app)
-
+handler = (
+    Mangum(app)
+    if settings.env == Environment.LOCAL
+    else Mangum(app, binary_support=True)
+)
 
 # ============================================================================
 # Middleware for Basic Auth (Simpler approach)

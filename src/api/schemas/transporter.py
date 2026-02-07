@@ -1,10 +1,11 @@
+from typing import Optional
 from pydantic import BaseModel, ConfigDict
 
 
 class TelebirrOrderCreate(BaseModel):
     payment_id: int
     ship_id: int
-    title: str
+    title: Optional[str] = "Commission Payment"
 
 
 class ShipperInfoResponse(BaseModel):
