@@ -14,7 +14,7 @@ class EmailTemplateService:
         to_email: EmailStr,
         user_name: str,
         reset_code: str,
-        validity_minutes: int = 60,
+        validity_minutes: int = 60, #FIXME MAKE IT DAYNAMIC
     ) -> None:
         html = render_template(
             "password_reset.html",
