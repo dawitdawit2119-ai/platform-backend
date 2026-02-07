@@ -10,6 +10,7 @@ from src.core.security.dependencies import admin_or_cs #FIXME
 
 from src.api.schemas.user import UserPaginatedResponse, UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
+from src.email.service import EmailTemplateService
 from src.models.models import BackOffice, ShipperUser, TransporterUser, User
 from src.repositories.dependencies import get_repository, get_user_aware_repository
 from src.repositories.organization_repository import OrganizationRepository
@@ -70,9 +71,10 @@ def register_user(
     #     status=UserStatusEnum.ACTIVE
     # )
 
+    temporary_password: str = req.password
     req.password = hash_password(req.password)
 
-    new_user = repo.create(req.model_dump())
+    new_user: User = repo.create(req.model_dump())
     
     if org:
         new_user.organization = org
@@ -89,6 +91,8 @@ def register_user(
         profile = UserProfileBase(user_id=new_user.id)
         backoffice_user_repo.create(profile.model_dump())
 
+    EmailTemplateService.send_user_created(to_email=new_user.email, 
+                                           user_name=new_user.username, temporary_password=temporary_password)
     return new_user
 
 
