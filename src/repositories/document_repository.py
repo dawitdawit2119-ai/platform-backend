@@ -29,13 +29,14 @@ class DocumentRepository(BaseRepository[Document]):
         return self._execute(action)
 
     ## FOR ORGANIZATION
-    def hasApprovedDocumentType(self, documenr_type: DocumentTypeEnum) -> bool:
+    def hasApprovedDocumentType(self, document_type: DocumentTypeEnum, entity_type: DocumentEntityType) -> bool:
         stmt = select(func.count(func.distinct(Document.document_type)))
         stmt = self._apply_deleted_filter(stmt=stmt, deleted=[False
         ])
         stmt = self._apply_tenant_scope(stmt=stmt)
         conditions = [
-            Document.document_type == documenr_type,
+            Document.document_type == document_type,
+            Document.entity_type == entity_type,
             Document.status == DocumentStatusEnum.APPROVED
         ]
         stmt = stmt.where(*conditions)
