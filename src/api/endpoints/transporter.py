@@ -5,6 +5,7 @@ from src.core.app_logging import logger
 from src.core.exceptions import CustomHTTPException
 from src.core.security.dependencies import require_roles,transporter_only
 from src.core.security.roles import Roles
+from src.models.models import PaymentShip
 from src.pdf.context_builder import build_transporter_invoice_context
 from src.pdf.renderer import render_pdf
 from src.repositories.dependencies import get_user_aware_repository
@@ -124,13 +125,15 @@ def create_order(
     payment_ship_repo=Depends(get_payment_ship_repo),
     user: dict = Depends(transporter_only),
 ):
-    payment_ship = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
+    payment_ship: PaymentShip = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
         payment_id=order_create.payment_id,
         ship_id=order_create.ship_id,
         transporter_id=user.get("organization_id"),
         is_paid=False
     )
 
+    
+    title = "Commission payment for " + str(order_create.payment_id).zfill(10)
     if not payment_ship:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -139,7 +142,7 @@ def create_order(
         )
 
     payload = {
-        "title": order_create.title,
+        "title": title,
         "amount": str(payment_ship.payment.total),
         "shipment_id": str(payment_ship.payment.payment_id),
     }
@@ -151,7 +154,7 @@ def create_order(
             timeout=httpx.Timeout(15.0),
         )
         response.raise_for_status()
-    except httpx.HTTPError:
+    except httpx.HTTPError as ex:
         logger.exception(
             "Telebirr integration api request failed",
             extra={"payload": payload},
