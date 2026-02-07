@@ -8,6 +8,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from src.core.settings.settings import settings
 from src.core.settings.env import Environment
 
+BYPASS_PREFIXES = [
+    "/pay/",
+    "/webhooks/",
+    "/ingest/"
+]
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     async def dispatch(
@@ -17,6 +22,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     ) -> Response:
         response: Response = await call_next(request)
 
+        if any(str(request.url.path).startswith(prefix) for prefix in BYPASS_PREFIXES):
+            return response
+        
         # Always set basic hardening headers
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -38,7 +46,9 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
 
         # Content Security Policy: conservative default; adjust as your frontends require
         # Allow Swagger UI CDN resources for /docs endpoint
-        is_docs_endpoint = str(request.url.path).startswith("/docs") or str(request.url.path).startswith("/redoc") or str(request.url.path).startswith("/openapi.json")
+        is_docs_endpoint = str(request.url.path).startswith("/docs") or\
+              str(request.url.path).startswith("/redoc") or\
+                str(request.url.path).startswith("/openapi.json")
         
         if is_docs_endpoint:
             # Very permissive CSP for docs endpoints - allow all resources over https and self
