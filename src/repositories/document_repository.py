@@ -1,12 +1,32 @@
-from typing import Iterable, Optional
+from typing import Iterable, List, Optional
 from sqlalchemy import select, func
 from src.repositories.base_repository import BaseRepository
-from src.domain.enums.document import DocumentTypeEnum, DocumentStatusEnum
+from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum, DocumentStatusEnum
 from src.models.models import Document
 
 
 class DocumentRepository(BaseRepository[Document]):
     model = Document
+
+
+    def _apply_allowed_entity_types_filter(self, stmt, allowed_entity_types: List[DocumentEntityType]):
+        return stmt.where(self.model.entity_type.in_(allowed_entity_types))
+    def _apply_allowed_document_types_filter(self, stmt, allowed_document_types: List[DocumentTypeEnum]):
+        return stmt.where(self.model.document_type.in_(allowed_document_types))
+    ## FOR ORGANIZATION
+    def get_allowed(self, id: int, 
+            allowed_entity_types: List[DocumentEntityType],
+            allowed_document_types: List[DocumentTypeEnum],
+            deleted: List[bool] = [False]) -> Optional[Document]:
+        stmt = select(self.model).where(self.model.id == id)
+        stmt = self._apply_tenant_scope(stmt)
+        stmt = self._apply_deleted_filter(stmt, deleted)
+        stmt = self._apply_allowed_document_types_filter(stmt, allowed_document_types)
+        stmt = self._apply_allowed_entity_types_filter(stmt, allowed_entity_types)
+
+        def action():
+            return self.db.scalars(stmt).one()
+        return self._execute(action)
 
     ## FOR ORGANIZATION
     def hasApprovedDocumentType(self, documenr_type: DocumentTypeEnum) -> bool:

@@ -23,7 +23,7 @@ class DocumentStatusEnum(Enum):
     PENDING = "pending"
     IN_ACTIVE = "in_active"
 
-
+# FIXME add eum
 class DocumentEntityType(Enum):
     ORGANIZATION = "organization"
     DRIVER = "driver"
