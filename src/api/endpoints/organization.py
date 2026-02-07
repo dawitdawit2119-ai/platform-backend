@@ -156,7 +156,7 @@ async def upload_document(
                 detail="Bad request"
             )
 
-    if repo_document.hasApprovedDocumentType(documenr_type=document_type, entity_type=DocumentEntityType.ORGANIZATION):
+    if repo_document.hasApprovedDocumentType(document_type=document_type, entity_type=DocumentEntityType.ORGANIZATION):
         raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Already exist"
