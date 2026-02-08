@@ -11,6 +11,7 @@ from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum,ShipDocumentTypeEnum
 from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
@@ -73,7 +74,8 @@ get_location_log_repo = get_repository(LocationLogRepository)
 RESTRICTED_STATUSES = [
     ShipStatusEnum.IN_TRANSIT,
     ShipStatusEnum.DELIVERED,
-    ShipStatusEnum.COMPLETED
+    ShipStatusEnum.COMPLETED,
+    ShipStatusEnum.PRICE_REQUESTED,
 ]
 
 COMMISSION_RATE = Decimal("0.03")
@@ -624,6 +626,7 @@ def accept_ship(
         )
 
     # 4. Validate selected ship items
+    selected_ids = set(payload.ship_item_ids)
     invalid_ids = set(payload.ship_item_ids) - current_item_ids
     if invalid_ids:
         raise CustomHTTPException(
@@ -650,6 +653,14 @@ def accept_ship(
         # 6.3 Hard delete ship item
         ship_item_repo.hard_delete(item.id)
 
+
+    # change status of selected items
+    selected_items = ship_item_repo.get_by_ids(selected_ids)
+    for item in selected_items:
+        ship_item_repo.update(
+            item.id,
+            {"status": ShipItemStatusEnum.ACCEPTED_BY_SHIPPER}
+        )
     # 7. Update ship status
     ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
 
