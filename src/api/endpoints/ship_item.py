@@ -46,7 +46,9 @@ get_document_repo = get_tenant_aware_repository(DocumentRepository)
 # restricted statuses
 RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
-  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER,
+  ShipItemStatusEnum.STARTED,
+
 ]
 RETURNING_FEE = Decimal("10000")
 
