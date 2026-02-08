@@ -48,6 +48,8 @@ RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
   ShipItemStatusEnum.REJECTED_BY_SHIPPER,
   ShipItemStatusEnum.STARTED,
+  ShipItemStatusEnum.DELIVERED,
+
 
 ]
 RETURNING_FEE = Decimal("10000")
