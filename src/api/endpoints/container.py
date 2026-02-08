@@ -22,7 +22,8 @@ RESTRICTED_STATUSES = [
     ContainerStatusEnum.READY_FOR_PICKUP,
     ContainerStatusEnum.IN_TRANSIT,
     ContainerStatusEnum.DELIVERED,
-    ContainerStatusEnum.COMPLETED
+    ContainerStatusEnum.COMPLETED,
+    ContainerStatusEnum.PRICED,
 ]
 
 

@@ -46,7 +46,11 @@ get_document_repo = get_tenant_aware_repository(DocumentRepository)
 # restricted statuses
 RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
-  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER,
+  ShipItemStatusEnum.STARTED,
+  ShipItemStatusEnum.DELIVERED,
+
+
 ]
 RETURNING_FEE = Decimal("10000")
 
@@ -322,6 +326,13 @@ def update_ship_item(
     orgainzation_repo: OrganizationRepository = Depends(get_organization_repo)
 ):
     ship_item: ShipItem = repo.get(ship_item_id)
+    if ship_item.status in RESTRICTED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot update ship_item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
+    
     containers: List[Container] = container_repo.get_by_ids(ids=payload.container_ids)
 
     validate_update(data = payload, 
