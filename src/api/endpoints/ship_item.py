@@ -467,7 +467,7 @@ def assign_truck(
             f"Truck already assigend on another ship",
             code="SHIP_ITEM_RESTRICTED_STATUS")
 
-    if ship_item.status in RESTRICTED_STATUSES:
+    if ship_item.status in ASSIGN_TRUCK_RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Cannot assign truck ship item with status {ship_item.status.value}",
@@ -484,6 +484,12 @@ def assign_truck(
 
     repo.commit()
     return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
+
+
+ASSIGN_DRIVER_RESTRICTED_STATUSES = [
+  ShipItemStatusEnum.CREATED,
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+]
 
 @router.patch("/{ship_item_id}/assign_driver",
               dependencies=[Depends(transporter_only)], 
@@ -531,7 +537,7 @@ def assign_driver(
             f"Driver already assigend on another ship",
             code="SHIP_ITEM_RESTRICTED_STATUS")
     
-    if ship_item.status in RESTRICTED_STATUSES:
+    if ship_item.status in ASSIGN_DRIVER_RESTRICTED_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Cannot assign truck ship item with status {ship_item.status.value}",
