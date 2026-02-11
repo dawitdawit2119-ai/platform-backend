@@ -1,5 +1,5 @@
 from typing import Any, Dict, List, Optional
-from sqlalchemy import and_, select, func, or_
+from sqlalchemy import and_, select, func, or_, update
 from sqlalchemy.orm import selectinload, joinedload
 from src.api.schemas.price_quote import OrganizationPriceQoute, OrganizationPriceQuotesSchema, PriceQuoteResponse
 from src.models.models import PriceQuote, Container, Organization
@@ -290,3 +290,29 @@ class PriceQuoteRepository(BaseRepository[PriceQuote]):
         # result.sort(key=lambda x: x["organization"].get("name", "").lower())
 
         return result
+
+    def expire_active_quotes(self) -> int:
+        """
+        Bulk update:
+        Sets status = INACTIVE
+        Where status = ACTIVE and valid_to < now
+
+        Returns number of affected rows
+        """
+        now = datetime.now(timezone.utc)
+
+        stmt = (
+            update(PriceQuote)
+            .where(
+                PriceQuote.status == PriceQuoteStatusEnum.ACTIVE,
+                PriceQuote.valid_to.is_not(None),
+                PriceQuote.valid_to < now
+            )
+            .values(status=PriceQuoteStatusEnum.INACTIVE)
+            .execution_options(synchronize_session=False)
+        )
+
+        result = self.db.execute(stmt)
+        self.db.commit()
+
+        return result.rowcount or 0

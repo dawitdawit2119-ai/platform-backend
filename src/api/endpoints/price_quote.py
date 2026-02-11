@@ -138,13 +138,17 @@ def update_quote(
     # Fetch the quote
     quote = repo.get(id)
 
-    # Prevent updates if quote is already active
-    if quote.status == PriceQuoteStatusEnum.ACTIVE:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Cannot update an active quote",
-            code="QUOTE_ACTIVE"
-        )
+    # Prevent updates if quote is already active and before 7 dayes of activation
+    if quote.status == PriceQuoteStatusEnum.ACTIVE and quote.valid_from:
+       now = datetime.now(timezone.utc)
+
+       if now < quote.valid_from + timedelta(days=7):
+          raise CustomHTTPException(
+             status.HTTP_400_BAD_REQUEST,
+             "Active quote cannot be updated before 7 days",
+             code="QUOTE_ACTIVE_LOCKED"
+         )
+
 
     # Extract only the fields sent by the client
     update_data = req.model_dump(exclude_unset=True)
@@ -198,7 +202,7 @@ def update_quote(
     if update_data.get("status") == PriceQuoteStatusEnum.ACTIVE:
         now = datetime.now(timezone.utc)
         update_data["valid_from"] = now
-        update_data["valid_to"] = now + timedelta(days=7)
+        update_data["valid_to"] = now + timedelta(days=14)
 
     # Update the quote in the database
     updated_quote = repo.update(id, update_data)
