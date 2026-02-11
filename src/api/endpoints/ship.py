@@ -863,7 +863,12 @@ def track_ship_for_cs(
 
     # 3️⃣ Use existing repo method (array input)
     truck_location_list = location_repo.get_latest_locations_for_trucks([ship_item.truck_id])
-
+    if not truck_location_list:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "No tracking data available for the assigned truck",
+            code="TRACKING_DATA_NOT_FOUND",
+        )
     # 4️⃣ Take the first (and only) truck location
     truck_location = TruckLocationResponse.model_validate(truck_location_list[0])
 
