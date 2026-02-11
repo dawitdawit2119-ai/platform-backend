@@ -395,6 +395,7 @@ def update_ship_item(
     )
 
 
+
 @router.delete("/{ship_item_id}",dependencies=[Depends(cs_only)], status_code=status.HTTP_204_NO_CONTENT)
 def delete_ship_item(
     ship_item_id: int,
@@ -412,7 +413,7 @@ def delete_ship_item(
         assoc_id = ship_item_container_repo.get_id(ship_item_id, assoc.id)
         ship_item_container_repo.hard_delete(assoc_id)
 
-    repo.soft_delete(ship_item_id)
+    repo.hard_delete(ship_item_id)
     return
 
 """
