@@ -830,3 +830,52 @@ async def get_ship_documents_for_transporter(
         ship_id=ship_id,
         documents=documents,
     )
+
+
+
+
+@cs_router.get(
+    "/track-for-cs/{ship_item_id}",
+    response_model=GenericCUDResponse[TruckLocationResponse],
+)
+def track_ship_for_cs(
+    ship_item_id: int,
+    ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):
+    # 1️⃣ Fetch ship item and validate tracking eligibility
+    ship_item = ship_item_repo.get(ship_item_id)
+
+    if ship_item.status != ShipItemStatusEnum.ACCEPTED_BY_SHIPPER:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Tracking is only available for ship items accepted by the shipper.",
+            code="SHIP_ITEM_NOT_TRACKABLE",
+        )
+
+    # 2️⃣ Validate truck assignment
+    if not ship_item.truck_id:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "No truck has been assigned to this shipment yet.",
+            code="TRUCK_NOT_ASSIGNED",
+        )
+
+    # 3️⃣ Use existing repo method (array input)
+    truck_location_list = location_repo.get_latest_locations_for_trucks([ship_item.truck_id])
+    if not truck_location_list:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "No tracking data available for the assigned truck",
+            code="TRACKING_DATA_NOT_FOUND",
+        )
+    # 4️⃣ Take the first (and only) truck location
+    truck_location = TruckLocationResponse.model_validate(truck_location_list[0])
+
+    # 5️⃣ Return single truck location
+    return GenericCUDResponse(
+        status=True,
+        success_message="Latest truck tracking data retrieved successfully.",
+        result=truck_location,
+    )
+

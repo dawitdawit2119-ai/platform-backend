@@ -311,6 +311,23 @@ def get_ship_item(
     ship_item = repo.get(id)
     return ShipItemResponse.model_validate(ship_item)
 
+
+@router.get("/detail-for-tracking/{id}", dependencies=[Depends(cs_only)])
+def get_ship_item_for_tracking(
+    id: int,
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+):
+    ship_item = repo.get(id)
+
+    # Force-load only what you want
+    _ = ship_item.truck
+    _ = ship_item.driver
+    _ = ship_item.transporter
+    _ = ship_item.containers
+
+    return ship_item
+
+
 @router.patch(
     "/{ship_item_id}",
     dependencies=[Depends(cs_only)],
@@ -378,6 +395,7 @@ def update_ship_item(
     )
 
 
+
 @router.delete("/{ship_item_id}",dependencies=[Depends(cs_only)], status_code=status.HTTP_204_NO_CONTENT)
 def delete_ship_item(
     ship_item_id: int,
@@ -395,7 +413,7 @@ def delete_ship_item(
         assoc_id = ship_item_container_repo.get_id(ship_item_id, assoc.id)
         ship_item_container_repo.hard_delete(assoc_id)
 
-    repo.soft_delete(ship_item_id)
+    repo.hard_delete(ship_item_id)
     return
 
 """
