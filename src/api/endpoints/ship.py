@@ -846,10 +846,10 @@ def track_ship_for_cs(
     # 1️⃣ Fetch ship item and validate tracking eligibility
     ship_item = ship_item_repo.get(ship_item_id)
 
-    if ship_item.status != ShipItemStatusEnum.ACCEPTED_BY_SHIPPER:
+    if ship_item.status != ShipItemStatusEnum.STARTED:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Tracking is only available for ship items accepted by the shipper.",
+            "Tracking is only available for ship items started.",
             code="SHIP_ITEM_NOT_TRACKABLE",
         )
 
