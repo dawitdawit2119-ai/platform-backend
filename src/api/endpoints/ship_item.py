@@ -833,24 +833,33 @@ async def delete_ship_item_document(
 
 
 @router.patch(
-    "/{ship_item_id}/complete",
-    dependencies=[Depends(shipper_only)],
-    status_code=status.HTTP_201_CREATED,
-    summary="Make ship item complete"
+    "/{ship_item_id}/mark-as-delivered",
+    dependencies=[Depends(transporter_only)],
+    status_code=status.HTTP_200_OK,
+    summary="Mark ship item as delivered"
 )
-async def complete_ship_item(
+async def mark_as_delivered_ship_item(
     ship_item_id: int,
-    repo_ship_item_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
-    repo_container: ContainerRepository = Depends(get_container_repo),
-    repo_ship: ShipRepository = Depends(get_ship_repo),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_ship_item_document: ShipItemDocumentRepository = Depends(get_user_aware_repository(ShipItemDocumentRepository)),
+    repo_ship_item: ShipItemRepository =  Depends(get_user_aware_repository(ShipItemRepository)),
+    repo_container: ContainerRepository =  Depends(get_user_aware_repository(ContainerRepository)),
+    repo_ship: ShipRepository =  Depends(get_user_aware_repository(ShipRepository)),
 ):
     
     ship_item: ShipItem = repo_ship_item.get(id=ship_item_id)
+    if ship_item.transporter_id != organization_id: #CHECK IF SHIP ITEM IS ASSIGNED TO TRANSPORTER
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                detail="Ship item not found")
+    
     containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
     
     if ship_item.status != ShipItemStatusEnum.STARTED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED status")
+    if ship_item.status != ShipItemStatusEnum.DELIVERED:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is already delivered")
+
+    #FIXME ADD SHIP STATUS VALIDATION ALSO
 
     for container in containers:
         if container.is_returning:    
