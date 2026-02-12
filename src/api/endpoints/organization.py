@@ -164,13 +164,22 @@ async def upload_document(
         
     file_ext = validate_extension_from_filename(file.filename)
 
+    # Decide status based on document type
+    if document_type in [
+        DocumentTypeEnum.TRADE_LICENCE,
+        DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID,
+    ]:
+        document_status = DocumentStatusEnum.PENDING
+    else:
+        document_status = DocumentStatusEnum.APPROVED
+
     # Create Document record
     document = {
         "document_type": document_type,
         "file_path": str(await DocumentService.save_on_aws(file=file)),
         "entity_type": DocumentEntityType.ORGANIZATION,
         "file_ext":file_ext,
-        "status":DocumentStatusEnum.APPROVED
+        "status":document_status
     }
     return repo_document.create(document)
 
@@ -223,32 +232,54 @@ async def get_document(
 
     return await DocumentService.to_document_response(doc=document)
 
+
 @router.patch(
     "/documents/{document_id}/update",
     dependencies=[Depends(shipper_or_transporter)],
-    # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     summary="Update document",
 )
 async def update_document(
     document_id: int,
-    document_type: Optional[DocumentTypeEnum] = Form(None, description="Type of the document"), #FIXME remove this
-    file: Optional[UploadFile] = File(None, description="The document file to upload"),
+    document_type: Optional[DocumentTypeEnum] = Form(
+        None, description="Type of the document"
+    ),
+    file: Optional[UploadFile] = File(
+        None, description="The document file to upload"
+    ),
     organization_id: int = Depends(get_current_user_tenant),
     repo_document: DocumentRepository = Depends(get_document_repo),
-    repo: OrganizationRepository = Depends(get_organization_repo)
+    repo: OrganizationRepository = Depends(get_organization_repo),
 ):
-    org = repo.get(id = organization_id)
-    document: Document = repo_document.get_allowed(id = document_id, allowed_document_types=ALLOWED_DOCUMENT_TYPE,  
-                allowed_entity_types= ALLOWED_ENTITY_TYPE)
-        
+    org = repo.get(id=organization_id)
+
+    document: Document = repo_document.get_allowed(
+        id=document_id,
+        allowed_document_types=ALLOWED_DOCUMENT_TYPE,
+        allowed_entity_types=ALLOWED_ENTITY_TYPE,
+    )
+
+    # Update file if provided
     if file:
         file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
         document.file_ext = file_ext
-    
+
+    # Re-evaluate status if file updated
+    if file:
+        if document.document_type in [
+            DocumentTypeEnum.TRADE_LICENCE,
+            DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID,
+        ]:
+            document.status = DocumentStatusEnum.PENDING
+        else:
+            document.status = DocumentStatusEnum.APPROVED
+
     repo_document.commit()
     repo_document.refresh(document)
+
     return document
+
+
 
 @router.delete(
     "/documents/{document_id}/delete",
