@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     s3_region: str = ""
     aws_access_key_id: str = ""
     aws_secret_access_key: str = ""
+    database_url: str = ""
     mail_username: str
     mail_password: str
     mail_from: str

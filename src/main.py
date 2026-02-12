@@ -113,26 +113,18 @@ app = FastAPI(
 )
 
 
-# Get current working directory (like python -m http.server does)
-# CURRENT_DIR = Path.cwd()
-# Mount the current directory to serve ALL files
-# html=True makes index.html served at root (like python -m http.server)
+# Get current working directory
 BASE_DIR = Path(__file__).resolve().parent
-app.mount("/files", StaticFiles(directory=BASE_DIR), name="static")
 
-@app.get("/pay/{full_path:path}")
-async def serve_any_file21(full_path: str):
-    """Serve any file from current directory - exact match for python -m http.server"""
-    file_path = BASE_DIR / full_path
-    
-    # If it's a directory, redirect to directory listing
-    if file_path.is_dir():
-        return RedirectResponse(url=f"/files/{full_path}/")
-    
-    # If file exists, serve it
+# Mount the static directory to serve static files
+app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+@app.get("/pay/index.html")
+async def serve_payment_bridge():
+    """Serve the payment bridge HTML file"""
+    file_path = BASE_DIR / "static" / "index.html"
     if file_path.is_file():
         return FileResponse(file_path)
-    
     return {"error": "File not found"}
 
 

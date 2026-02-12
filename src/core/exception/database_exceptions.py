@@ -84,6 +84,7 @@ def map_sqlalchemy_exception(
     """
     Converts SQLAlchemy exceptions into safe, user-facing errors.
     """
+
     # If it's already a DatabaseException, re-raise it directly
     if isinstance(exc, DatabaseException):
         raise exc
@@ -98,13 +99,16 @@ def map_sqlalchemy_exception(
     # ---------- Integrity / constraint errors ----------
     if isinstance(exc, IntegrityError):
         orig = getattr(exc, "orig", None)
+        
 
         # ---- UNIQUE violation (PostgreSQL) ----
         if isinstance(orig, UniqueViolation):
+            logger.error(f"Constraint name: {orig.diag.constraint_name}")
             fields = resolve_unique_fields_from_constraint(
                 model,
                 orig.diag.constraint_name,
             )
+         
 
             if fields:
                 field_list = ", ".join(fields)

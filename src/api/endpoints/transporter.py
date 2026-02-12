@@ -147,9 +147,17 @@ def create_order(
         "shipment_id": str(payment_ship.payment.payment_id),
     }
 
+    # Determine integration URL (Real or Mock fallback)
+    integration_url = settings.telebirr_integration_url
+    if not integration_url:
+        integration_url = f"{settings.base_url}/api/v1/telebirr/createOrder/"
+        logger.info(f"Using Mock Telebirr Integration: {integration_url}")
+    else:
+        logger.info(f"Using Real Telebirr Integration: {integration_url}")
+
     try:
         response = httpx.post(
-            settings.telebirr_integration_url,
+            integration_url,
             json=payload,
             timeout=httpx.Timeout(15.0),
         )
@@ -166,6 +174,10 @@ def create_order(
 
     try:
         response_json = response.json()
+        # Always print the response to console for debugging real integration
+        print("\n" + "="*50)
+        print(f"TELEBIRR INTEGRATION RESPONSE: {response_json}")
+        print("="*50 + "\n")
     except ValueError:
         logger.exception(
             "Telebirr integration returned non-JSON body",
@@ -177,12 +189,18 @@ def create_order(
             detail="Telebirr integration response malformed",
         )
 
-    payment_url = response_json.get("paymentUrl")
+    # Resilient extraction of paymentUrl
+    # Based on logs, the real integration returns 'paymentUrl' at the root level
+    payment_url = response_json.get("paymentUrl") or response_json.get("data", {}).get("paymentUrl")
+
     if not payment_url:
         logger.error(
-            "Telebirr integration response missing paymentUrl",
+            "Telebirr integration response missing paymentUrl. Full response logged.",
             extra={"response": response_json},
         )
+        # Also print to stdout for immediate visibility in logs
+        print(f"DEBUG: Telebirr Integration Full Response: {response_json}")
+        
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Telebirr integration response missing paymentUrl",
@@ -192,7 +210,7 @@ def create_order(
         status=True,
         success_message="Telebirr order created successfully",
         result={
-            "payment_url": payment_url,
+            "payment_url": payment_url, # Now returns the RAW url, frontend will wrap it
         },
     )
 

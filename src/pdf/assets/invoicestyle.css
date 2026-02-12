@@ -50,7 +50,8 @@ table {
     font-size: 12px;
 }
 
-th, td {
+th,
+td {
     border: 1px solid #ccc;
     padding: 6px;
 }
@@ -79,4 +80,25 @@ footer {
 .stamp {
     height: 100px;
     margin-bottom: 30px;
+}
+
+.totals-container {
+    position: relative;
+    display: inline-block;
+}
+
+.stamp-overlay {
+    position: absolute;
+    top: 50%;
+    left: 70%;
+    /* Moved from 50% to 70% to align with numbers column */
+    transform: translate(-50%, -50%);
+    z-index: 10;
+    pointer-events: none;
+}
+
+.invoice-stamp {
+    height: 180px;
+    width: 180px;
+    opacity: 0.6;
 }
