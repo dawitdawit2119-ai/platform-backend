@@ -7,7 +7,7 @@ from pydantic import BaseModel, Field, ConfigDict, field_validator, model_valida
 
 from src.api.schemas.container import ContainerResponse
 from src.api.schemas.generic import PaginatedResponse
-from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.domain.enums.document import DocumentStatusEnum
 
 # Ship Item Document
@@ -95,6 +95,8 @@ class ShipItemResponse(BaseModel):
     destination: Optional[str] = None
     pickup_date: Optional[datetime] = None
     delivery_date: Optional[datetime] = None
+    status: Optional[ShipItemStatusEnum] = None,
+
 
 
 class ShipItemPaginatedResponse(PaginatedResponse):
