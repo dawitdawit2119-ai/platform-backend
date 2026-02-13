@@ -856,7 +856,7 @@ async def mark_as_delivered_ship_item(
     
     if ship_item.status != ShipItemStatusEnum.STARTED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED status")
-    if ship_item.status != ShipItemStatusEnum.DELIVERED:
+    if ship_item.status == ShipItemStatusEnum.DELIVERED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is already delivered")
 
     #FIXME ADD SHIP STATUS VALIDATION ALSO
