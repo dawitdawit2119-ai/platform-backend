@@ -189,10 +189,13 @@ def list_ships_for_cs(
         per_page=per_page
     )
 
-@cs_router.get("/ship/{id}", response_model=ShipResponse)
+@cs_router.get("/ship/{id}")
 def get_ship_for_cs(id: int, repo: ShipRepository = Depends(get_user_aware_ship_repo)):
     ship = repo.get(id)
-    return ShipResponse.model_validate(ship)
+    # Force-load only what you want
+    _ = ship.shipper
+
+    return ship
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
 def create_ship(
