@@ -159,7 +159,7 @@ async def upload_document(
     if repo_document.hasApprovedDocumentType(document_type=document_type, entity_type=DocumentEntityType.ORGANIZATION):
         raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Already exist"
+                detail="A document of this type already exists and is either approved or pending.",
             )
         
     file_ext = validate_extension_from_filename(file.filename)
@@ -257,6 +257,13 @@ async def update_document(
         allowed_document_types=ALLOWED_DOCUMENT_TYPE,
         allowed_entity_types=ALLOWED_ENTITY_TYPE,
     )
+
+
+    if repo_document.hasApprovedDocumentType(document_type=document.document_type, entity_type=document.entity_type):
+        raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A document of this type already exists and is either approved or pending.",
+            )
 
     # Update file if provided
     if file:

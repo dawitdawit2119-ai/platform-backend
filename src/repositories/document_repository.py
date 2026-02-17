@@ -37,7 +37,12 @@ class DocumentRepository(BaseRepository[Document]):
         conditions = [
             Document.document_type == document_type,
             Document.entity_type == entity_type,
-            Document.status == DocumentStatusEnum.APPROVED
+            Document.status.in_(
+             [
+                DocumentStatusEnum.APPROVED,
+                DocumentStatusEnum.PENDING,
+             ]
+            ),
         ]
         stmt = stmt.where(*conditions)
 
@@ -46,7 +51,6 @@ class DocumentRepository(BaseRepository[Document]):
 
         found_count = self._execute(action)
         return found_count > 0
-
 
     def has_required_documents(
         self,
