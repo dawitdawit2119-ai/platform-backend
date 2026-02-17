@@ -1,22 +1,40 @@
+from datetime import datetime
 from decimal import Decimal
-from typing import Optional
-from pydantic import UUID4, BaseModel, ConfigDict, computed_field, condecimal
+from typing import List, Optional
+from uuid import UUID
+from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field, condecimal
 
-from src.domain.enums.payment import PaymentMethodEnum, PaymentTypeEnum
+from src.api.schemas.generic import PaginatedResponse
+from src.domain.enums.payment import ConfirmationMethodEnum, PaymentMethodEnum, PaymentTypeEnum
 
+class ManualPaymenConfirmationtDetails(BaseModel):
+    """Structured details for manual (cash / bank transfer / check / etc.) payments"""
 
+    reference_id: Optional[str] = Field(
+        None, description="Bank slip number, deposit reference, receipt ID, etc."
+    )
+    reference_doc: Optional[str] = Field(None, description="Reference to uploaded receipt")
+    reference_url: Optional[str] = Field(None, description="Reference to uploaded receipt")
+    date: Optional[datetime] = None
+    note: Optional[str] = Field(None, description="Any extra comment or description")
+
+    model_config = {"extra": "forbid"}
+
+    
 class PaymentResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
     id: int
-    payment_id: UUID4
+    # payment_id: UUID
     payment_type: PaymentTypeEnum
     total: Decimal
     vat: Decimal
     payment_method: PaymentMethodEnum
     transaction_receipt: Optional[str]
     paid: bool
+    confirmation_method: ConfirmationMethodEnum
+    manual_payment_details: Optional[ManualPaymenConfirmationtDetails]
 
      # Extra fields for string representation
 
@@ -37,3 +55,21 @@ class ReceiptResponse(BaseModel):
     success: bool
     message: str
     receipt_url: Optional[str] = None
+
+
+
+class ManualPaymentConfirmationRequest(BaseModel):
+    payment_id: int
+    ship_id: int
+    reference_id: Optional[str]
+    reference_url: Optional[str]
+    date: Optional[datetime] = None
+    note: Optional[str]
+
+
+
+
+
+
+class PaginatedPaymentResponse(PaginatedResponse):
+    items: List[PaymentResponse]

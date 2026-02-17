@@ -1,23 +1,31 @@
-from fastapi import APIRouter, Depends, HTTPException, Response,status
+from datetime import datetime
+from typing import Optional
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile,status
 import httpx
+from src.api.schemas.payment import ManualPaymenConfirmationtDetails, ManualPaymentConfirmationRequest
 from src.core.settings.settings import settings
 from src.core.app_logging import logger
 from src.core.exceptions import CustomHTTPException
 from src.core.security.dependencies import require_roles,transporter_only
 from src.core.security.roles import Roles
-from src.models.models import PaymentShip
+from src.domain.enums.payment import ConfirmationMethodEnum
+from src.models.models import Payment, PaymentShip
 from src.pdf.context_builder import build_transporter_invoice_context
 from src.pdf.renderer import render_pdf
 from src.repositories.dependencies import get_user_aware_repository
+from src.repositories.payment_repository import PaymentRepository
 from src.repositories.payment_ship_repository import PaymentShipRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.organization_repository import OrganizationRepository
 from src.api.schemas.transporter import TelebirrOrderCreate,ShipperInfoResponse
 from src.api.schemas.generic import GenericCUDResponse
+from src.services.document import DocumentService
+from src.validation.payment import validate_payment_not_paid
 
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
 get_organization_repo = get_user_aware_repository(OrganizationRepository)
+get_payment_repo = get_user_aware_repository(PaymentRepository)
 
 
 
@@ -115,6 +123,56 @@ def generate_transporter_invoice(
             )
         },
     )
+
+
+@router.patch("/manual-confirmation-request")
+async def manual_confirmation_request(
+    payment_id: int = Form(...),
+    ship_id: int = Form(...),
+    reference_id: Optional[str] = Form(None),
+    reference_url: Optional[str] = Form(None),
+    date: Optional[datetime] = Form(None),
+    note: Optional[str] = Form(None),
+    reference_doc_file: Optional[UploadFile] = File(None),  # the actual file
+    payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
+    payment_repo: PaymentRepository=Depends(get_payment_repo),
+    user: dict = Depends(transporter_only)
+    ):
+    
+    payment_ship: PaymentShip = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
+        payment_id=payment_id,
+        ship_id=ship_id,
+        transporter_id=user.get("organization_id"),
+        is_paid=False
+    )
+
+    if not payment_ship:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "No unpaid payment found for this ship and transporter",
+            code="NO_UNPAID_PAYMENT",
+        )
+    
+    payment: Payment  = payment_ship.payment
+
+    validate_payment_not_paid(payment=payment)
+    
+    reference_doc = None
+    if reference_doc_file:
+        reference_doc: str = await DocumentService.save_on_aws_for_payment_reference_doc(file=reference_doc_file, public=False)
+
+    manual_payment_details = ManualPaymenConfirmationtDetails(
+        reference_id=reference_id,
+        reference_doc=reference_doc,
+        reference_url=reference_url,
+        date=date,
+        note=note
+    )
+    payment_repo.request_manual_confirmation(
+        id=payment.id,
+        details=manual_payment_details.model_dump()
+    )
+
 
 
 

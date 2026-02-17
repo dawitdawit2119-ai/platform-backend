@@ -3,6 +3,7 @@ from decimal import Decimal
 import uuid
 from typing import Any, Optional
 from sqlalchemy import DOUBLE_PRECISION, JSON, UUID, Numeric, String
+from src.api.schemas.payment import ManualPaymenConfirmationtDetails
 from src.core.db.session import Base
 from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -23,8 +24,10 @@ from src.domain.enums.price_quote import PriceQuoteStatusEnum
 from src.domain.enums.location import  LocationEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum,ShipItemStatusEnum
-from src.domain.enums.payment import PaymentTypeEnum,PaymentMethodEnum
+from src.domain.enums.payment import ConfirmationMethodEnum, PaymentTypeEnum,PaymentMethodEnum
 from src.api.schemas.location_log import LatLng
+from src.models.types import PydanticJSONB
+
 class AuditMixin:
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
@@ -292,6 +295,17 @@ class Payment(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=PaymentMethodEnum.TELE_BIRR,
     )
+    confirmation_method: Mapped[ConfirmationMethodEnum] = mapped_column(
+        SAEnum(ConfirmationMethodEnum, native_enum=False, length=50),
+        nullable=False,
+        default=ConfirmationMethodEnum.SYSTEM,
+    )
+    manual_payment_details: Mapped[dict] = mapped_column(JSONB, nullable=False)
+
+    # manual_payment_details: Mapped[Optional[ManualPaymenConfirmationtDetails]] = mapped_column(
+    #     PydanticJSONB(ManualPaymenConfirmationtDetails),
+    #     nullable=True,
+    # )
     transaction_receipt: Mapped[Optional[str]] = mapped_column(String(2000))
     paid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     ship_items = relationship("ShipItem", back_populates="payment")

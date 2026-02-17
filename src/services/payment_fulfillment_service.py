@@ -6,6 +6,7 @@ from src.repositories.ship_item_repository import ShipItemRepository
 ship_item_repo: ShipItemRepository = get_instance(ShipItemRepository)
 
 
+#FIXME MAKE THIS SINGLETON
 class PaymentFulfillmentService:
 
     def start_ship_items(self, payment: Payment) -> None:

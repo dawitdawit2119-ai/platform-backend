@@ -30,6 +30,10 @@ class DocumentService:
         return await s3_service.upload_file(file, public=public)
     
     @classmethod
+    async def save_on_aws_for_payment_reference_doc(cls, file: UploadFile, public: bool = False) -> Path:
+        return await s3_service.upload_file_with_upload_prefix(file, public=public, s3_upload_prefix="payment_reference/")
+    
+    @classmethod
     async def to_document_response(cls, doc: Document) -> DocumentResponse:
         # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)
         presigned_url = await s3_service.generate_presigned_url(doc.file_path,doc.file_ext)

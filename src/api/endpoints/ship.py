@@ -2,18 +2,21 @@ from collections import defaultdict
 from decimal import Decimal
 from fastapi import APIRouter, Depends, Query, status
 from typing import List, Optional
+from sqlalchemy import UUID
+import uuid
 from sqlalchemy.orm import Session
 from src.api.schemas.container import ContainerPaginatedResponse
-from src.api.schemas.payment import PaymentResponse
+from src.api.schemas.payment import PaginatedPaymentResponse, PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.api.schemas.location_log import TruckLocationResponse
 from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
+from src.domain.enums.payment import ConfirmationMethodEnum, PaymentMethodEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum,ShipDocumentTypeEnum
-from src.models.models import Container, Ship, ShipItem, ShipItemContainer
+from src.models.models import Container, Payment, Ship, ShipItem, ShipItemContainer
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
 from src.models.models import ShipItem, ShipItemContainer
@@ -43,6 +46,7 @@ from src.api.schemas.ship import (
 from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
 from src.services.document import DocumentService
+from src.validation.payment import validate_manual_confirmation
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
@@ -882,3 +886,58 @@ def track_ship_for_cs(
         result=truck_location,
     )
 
+
+@cs_router.get("/payments", response_model=PaginatedPaymentResponse)
+def list_payments_cs(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+
+    payment_id: Optional[uuid.UUID] = Query(None),
+    ship_id: Optional[int] = Query(None),
+    transporter_id: Optional[int] = Query(None),
+    payment_method: Optional[PaymentMethodEnum] = Query(None),
+    confirmation_method: Optional[ConfirmationMethodEnum] = Query(None),
+    paid: Optional[bool] = Query(None),
+
+    repo: PaymentRepository = Depends(get_user_aware_repository(PaymentRepository)),
+):
+
+    payments, total,  page, per_page, total_pages = repo.list_payments(
+        page=page,
+        per_page=per_page,
+        payment_id=payment_id,
+        ship_id=ship_id,
+        transporter_id=transporter_id,
+        payment_method=payment_method,
+        confirmation_method=confirmation_method,
+        paid=paid,
+    )
+
+    return PaginatedPaymentResponse(
+        items=payments, #[PaymentResponse.model_validate(p) for p in payments],
+        total=total,
+        page=page,
+        per_page=per_page,
+        pages=total_pages
+    )
+
+from src.services.payment_fulfillment_service import PaymentFulfillmentService
+
+fulfillment_service = PaymentFulfillmentService()
+
+@cs_router.patch("/payments/confirm/{id}")
+def confirm_manual_payment_by_cs(
+    id: int,
+    repo: PaymentRepository = Depends(get_user_aware_repository(PaymentRepository)),
+):
+    payment: Payment = repo.get(id=id)
+    validate_manual_confirmation(payment=payment)
+    
+    repo.mark_as_paid(id=payment.id)
+
+    fulfillment_service.start_ship_items(payment)
+
+
+
+
+    

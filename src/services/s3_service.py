@@ -21,7 +21,7 @@ from src.core.file_utils import get_mime_type
 
 S3_BUCKET_NAME = settings.s3_bucket_name
 S3_REGION = settings.s3_region
-S3_UPLOAD_PREFIX = "uploads/"
+# S3_UPLOAD_PREFIX = "uploads/"
 AWS_ACCESS_KEY_ID = settings.aws_access_key_id
 AWS_SECRET_ACCESS_KEY = settings.aws_secret_access_key
 
@@ -78,6 +78,9 @@ class S3FileService:
             )
 
     async def upload_file(self, file: UploadFile, public: bool = False) -> str:
+        return await self.upload_file_with_upload_prefix(file=file, public=False, s3_upload_prefix = "uploads/")
+    
+    async def upload_file_with_upload_prefix(self, file: UploadFile, public: bool = False, s3_upload_prefix: str="uploads/") -> str:
         """
         Uploads a file to S3.
 
@@ -90,7 +93,7 @@ class S3FileService:
 
         file_ext = Path(file.filename).suffix.lower()
         unique_filename = f"{uuid.uuid4()}{file_ext}"
-        object_key = f"{S3_UPLOAD_PREFIX}{unique_filename}"
+        object_key = f"{s3_upload_prefix}{unique_filename}"
 
         # 🔑 IMPORTANT: These headers MUST be fixed at upload time
         extra_args = {
@@ -125,13 +128,13 @@ class S3FileService:
         finally:
             await file.close()
 
-        # 🚫 DO NOT construct URLs manually for private files
+        # DO NOT construct URLs manually for private files
         if public:
             print(f"https://{S3_BUCKET_NAME}.s3.{S3_REGION}.amazonaws.com/{object_key}")
             return (
                 f"https://{S3_BUCKET_NAME}.s3.{S3_REGION}.amazonaws.com/{object_key}"
             )
-        print(object_key)
+
         return object_key
 
     async def generate_presigned_url(self, object_key: str,file_ext: str, expiration: int = 3600) -> str:
