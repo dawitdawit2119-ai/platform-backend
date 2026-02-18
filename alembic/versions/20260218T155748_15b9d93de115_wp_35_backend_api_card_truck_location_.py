@@ -1,19 +1,19 @@
-"""create gps_client_state table
+"""WP-35-backend-api-card-truck-location-monitoring-with-3rd-party-integration
 
-Revision ID: b5b9997dd5d1
-Revises: 197db6184e58
-Create Date: 2026-02-17 10:59:05.997889
+Revision ID: 15b9d93de115
+Revises: fa948c79118f
+Create Date: 2026-02-18 15:57:48.380782
 
 """
 from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
-
+from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
-revision: str = 'b5b9997dd5d1'
-down_revision: Union[str, Sequence[str], None] = '197db6184e58'
+revision: str = '15b9d93de115'
+down_revision: Union[str, Sequence[str], None] = 'fa948c79118f'
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
