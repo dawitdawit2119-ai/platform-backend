@@ -20,7 +20,6 @@ from uuid import UUID
 from enum import Enum
 import base64
 from src.core.db.session import Base
-from src.models.models import AuditLog
 from sqlalchemy.orm.collections import InstrumentedList
 class AuditManager:
     """Centralized audit logging manager"""
@@ -224,6 +223,8 @@ class AuditManager:
         changes: Optional[Dict] = None,
     ):
         """Create audit log entry"""
+        # LAZY import to break circular dependency
+        from src.models.models import AuditLog
         current_user_id = session.info.get("current_user_id")
         organization_id = session.info.get("organization_id")
         # Get the record ID - handle both before and after flush

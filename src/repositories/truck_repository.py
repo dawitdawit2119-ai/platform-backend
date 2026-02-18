@@ -1,37 +1,42 @@
-from src.models.models import Truck
+from typing import List, Dict
+from sqlalchemy import select
+from src.models.models import Truck, GPSDevice
 from src.repositories.base_repository import BaseRepository
 
 
 class TruckRepository(BaseRepository[Truck]):
     model = Truck
 
-    # def paginated_list(
-    #         self,
-    #         page: int = 1,
-    #         per_page: int = 20,
-    #         filters: Optional[Dict[str, Any]] = None,
-    # ) -> Dict[str, Any]:
-    #     filters = filters or {}
+    def get_truck_external_device_ids(self) -> List[Dict[str, str]]:
+        """
+        Returns all trucks with their GPS external device IDs.
+        Only returns:
+            - truck_id
+            - external_device_id
+        """
 
-    #     stmt = select(self.model)
-    #     stmt = self._apply_tenant_scope(stmt)
-    #     stmt = self._apply_deleted_filter(stmt, [False])
-    #     stmt = self._apply_filters(stmt, filters)  # ← uses the smart helper
-    #     stmt = stmt.order_by(self.model.id.desc())
+        stmt = (
+            select(
+                Truck.id.label("truck_id"),
+                GPSDevice.external_device_id.label("external_device_id"),
+            )
+            .join(GPSDevice, Truck.gps_device_id == GPSDevice.id)
+            .where(
+                Truck.deleted.is_(False),
+                GPSDevice.deleted.is_(False),
+                GPSDevice.status.is_(True),          # only active devices
+                Truck.gps_device_id.is_not(None),
+            )
+        )
 
-    #     offset = (page - 1) * per_page
-    #     items = self.db.scalars(stmt.offset(offset).limit(per_page)).all()
+        def action():
+            rows = self.db.execute(stmt).all()
+            return [
+                {
+                    "truck_id": row.truck_id,
+                    "external_device_id": row.external_device_id,
+                }
+                for row in rows
+            ]
 
-    #     count_stmt = select(func.count(self.model.id))
-    #     count_stmt = self._apply_tenant_scope(count_stmt)
-    #     count_stmt = self._apply_deleted_filter(count_stmt, [False])
-    #     count_stmt = self._apply_filters(count_stmt, filters)
-    #     total = self.db.scalar(count_stmt)
-
-    #     return {
-    #         "items": items,
-    #         "total": total,
-    #         "page": page,
-    #         "per_page": per_page,
-    #         "pages": (total + per_page - 1) // per_page,
-    #     }
+        return self._execute(action)

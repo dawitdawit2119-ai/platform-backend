@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     swagger_password: str
     swagger_username: str
     base_url: str
+    gps51_password: str
+    gps51_username: str
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", )
 
 

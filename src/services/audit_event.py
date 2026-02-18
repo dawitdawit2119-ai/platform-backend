@@ -1,15 +1,14 @@
 from sqlalchemy import event
 from sqlalchemy.orm import Session
-
-from src.models.models import AuditLog
 from src.services.audit_manager import AuditManager
 from src.services.audit_utils import safe_audit_handler
-
 
 def register_audit_listeners():
     @event.listens_for(Session, "before_flush")
     @safe_audit_handler
     def before_flush(session, *_):
+        # Lazy import inside function to break circular import
+        from src.models.models import AuditLog
 
         for obj in session.deleted:
             if not isinstance(obj, AuditLog):
@@ -28,10 +27,11 @@ def register_audit_listeners():
                         new_data=new,
                         changes=changes
                     )
-    
+
     @event.listens_for(Session, "after_flush")
     @safe_audit_handler
     def after_flush(session, *_):
+        from src.models.models import AuditLog  # Lazy import here too
         for obj in session.new:
             if not isinstance(obj, AuditLog):
                 AuditManager.create_audit_entry(

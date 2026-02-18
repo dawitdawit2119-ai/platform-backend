@@ -5,7 +5,7 @@ from typing import Any, Optional
 from sqlalchemy import DOUBLE_PRECISION, JSON, UUID, Numeric, String
 from src.api.schemas.payment import ManualPaymenConfirmationtDetails
 from src.core.db.session import Base
-from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint
+from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint,BigInteger
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.dialects.postgresql import JSONB
@@ -567,3 +567,12 @@ class AuditLog(Base, AuditMixin):
     new_data: Mapped[dict] = mapped_column(JSON, nullable=True)
     changes: Mapped[dict] = mapped_column(JSON, nullable=True)
     organization_id: Mapped[int] = mapped_column(Integer, nullable=True)
+
+
+class GPSClientState(Base, AuditMixin):
+    __tablename__ = "gps_client_state"
+
+    token: Mapped[str] = mapped_column(String(255), nullable=True)
+    server_id: Mapped[int] = mapped_column(Integer, nullable=True)
+    token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_query_time: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
