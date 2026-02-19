@@ -5,7 +5,8 @@ from src.domain.enums.payment import ConfirmationMethodEnum
 from src.models.models import Payment
 
 
-def validate_payment_not_paid(
+#REQUEST
+def validate_request_manual_confirmation(
     payment: Optional[Payment],
     error_message: str = "Already paid!"
 ) -> None:
@@ -24,7 +25,15 @@ def validate_payment_not_paid(
             status_code=status.HTTP_409_CONFLICT,
             detail=error_message
         )
+    
+    if payment.confirmation_method == ConfirmationMethodEnum.MANUAL:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Already requested"
+        )
 
+
+#CONFIRM
 def validate_manual_confirmation(
     payment: Payment
 )-> None:

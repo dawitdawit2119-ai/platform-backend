@@ -15,7 +15,7 @@ class ShipRepository(BaseRepository[Ship]):
         stmt = self._apply_deleted_filter(stmt, [False])
 
         def action():
-            return self.db.scalars(stmt).first()
+            return self.db.scalars(stmt).one()
 
         return self._execute(action)
 

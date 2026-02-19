@@ -95,7 +95,7 @@ class ShipItemResponse(BaseModel):
     destination: Optional[str] = None
     pickup_date: Optional[datetime] = None
     delivery_date: Optional[datetime] = None
-    status: Optional[ShipItemStatusEnum] = None,
+    status: Optional[ShipItemStatusEnum] = None
 
 
 

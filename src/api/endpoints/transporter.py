@@ -20,7 +20,7 @@ from src.repositories.organization_repository import OrganizationRepository
 from src.api.schemas.transporter import TelebirrOrderCreate,ShipperInfoResponse
 from src.api.schemas.generic import GenericCUDResponse
 from src.services.document import DocumentService
-from src.validation.payment import validate_payment_not_paid
+from src.validation.payment import validate_request_manual_confirmation
 
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
@@ -155,7 +155,7 @@ async def manual_confirmation_request(
     
     payment: Payment  = payment_ship.payment
 
-    validate_payment_not_paid(payment=payment)
+    validate_request_manual_confirmation(payment=payment)
     
     reference_doc = None
     if reference_doc_file:

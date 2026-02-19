@@ -9,6 +9,7 @@ from src.api.schemas.container import ContainerPaginatedResponse
 from src.api.schemas.payment import PaginatedPaymentResponse, PaymentResponse
 from src.api.schemas.price_quote import OrganizationPriceQuotesSchema
 from src.api.schemas.location_log import TruckLocationResponse
+from src.api.schemas.public_tracking import PublicTrackingFilter, PublicShipItemResponse, PublicTrackingResponse
 from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.location import LocationEnum
@@ -16,10 +17,10 @@ from src.domain.enums.payment import ConfirmationMethodEnum, PaymentMethodEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum,ShipDocumentTypeEnum
-from src.models.models import Container, Payment, Ship, ShipItem, ShipItemContainer
+from src.models.models import Container, Payment, Ship, ShipItem
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository,get_user_aware_repository
 from src.repositories.dependencies import get_tenant_aware_repository,get_repository, get_user_aware_repository
-from src.models.models import ShipItem, ShipItemContainer
+from src.models.models import ShipItem
 from src.repositories.dependencies import (
     get_repository,
     get_tenant_aware_repository,
@@ -48,6 +49,7 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
 from src.services.document import DocumentService
 from src.validation.payment import validate_manual_confirmation
+from src.validation.public_tracking import validate_ship_status, validate_tracking_number
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
@@ -774,53 +776,33 @@ def get_payment_for_ship(
 
 @public_router.get(
     "/{tracking_number}",
-    response_model=GenericCUDResponse[List[TruckLocationResponse]]
+    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
 )
-def track_ship(
+async def track_ship(
     tracking_number: str,
     ship_repo: ShipRepository = Depends(get_shared_ship_repo),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):
 
-    # Validate tracking number
-    if not is_valid_tracking_number(tracking_number):
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Invalid tracking number format: {tracking_number}. ",
-            code="INVALID_TRACKING_NUMBER"
-        )
-
-    # 1️⃣ Get ship by tracking number and Validate ship status
+    validate_tracking_number(tracking_number=tracking_number)
     ship = ship_repo.get_by_tracking_number(tracking_number)
-    if not ship:
-        raise CustomHTTPException(
-            status.HTTP_404_NOT_FOUND,
-            f"Ship with tracking number {tracking_number} not found",
-            code="SHIP_NOT_FOUND"
+
+    validate_ship_status(status = ship.status)
+
+    result: List[PublicTrackingFilter] = [
+        PublicTrackingFilter(
+            truck_id=item.truck_id,
+            updated_at=item.updated_at,
+            ship_item=PublicShipItemResponse.from_orm(item)
         )
+        for item in ship.ship_items
+        if item.truck_id
+    ]
 
-    if ship.status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "This shipment is either not started yet or has already been completed. "
-            "Tracking is not available for this shipment.",
-            code="SHIP_NOT_TRACKABLE",
-        )
-
-    # 2️⃣ Get truck IDs from ship items
-    truck_ids = [item.truck_id for item in ship.ship_items if item.truck_id]
-
-    # 3️⃣ Get latest truck locations
-    trucks_location_raw = location_repo.get_latest_locations_for_trucks(truck_ids) if truck_ids else []
-
-    # 4️⃣ Validate & convert ORM objects using model_validate
-    trucks_location = [TruckLocationResponse.model_validate(loc) for loc in trucks_location_raw]
-
-    # 5️⃣ Return only trucks locations
     return GenericCUDResponse(
         status=True,
         success_message=f"Tracking data for ship {tracking_number}",
-        result=trucks_location
+        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
     )
 
 
