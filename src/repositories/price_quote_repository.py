@@ -2,11 +2,11 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import and_, select, func, or_, update
 from sqlalchemy.orm import selectinload, joinedload
 from src.api.schemas.price_quote import OrganizationPriceQoute, OrganizationPriceQuotesSchema, PriceQuoteResponse
-from src.models.models import PriceQuote, Container, Organization
+from src.models.models import LocationLog, PriceQuote, Container, Organization,Truck
 from datetime import datetime, timezone
 from src.repositories.base_repository import BaseRepository
 from src.domain.enums.price_quote import PriceQuoteStatusEnum
-
+from src.domain.enums.truck import TruckStatusEnum
 
 class PriceQuoteRepository(BaseRepository[PriceQuote]):
     model = PriceQuote
@@ -316,3 +316,85 @@ class PriceQuoteRepository(BaseRepository[PriceQuote]):
         self.db.commit()
 
         return result.rowcount or 0
+
+
+
+    def get_proximity_and_availability(
+        self,
+        organization_ids: List[int],
+        pickup_lat: float,
+        pickup_lng: float,
+    ) -> Dict[int, Dict[str, float]]:
+
+        if not organization_ids:
+            return {}
+
+        pickup_point = func.ST_SetSRID(
+            func.ST_MakePoint(pickup_lng, pickup_lat),
+            4326,
+        )
+
+        eligible_trucks = (
+            select(
+                Truck.id,
+                Truck.organization_id,
+            )
+            .where(
+                Truck.organization_id.in_(organization_ids),
+                Truck.status == TruckStatusEnum.ACTIVE,
+                Truck.assigend.is_(False),
+                Truck.deleted.is_(False),
+            )
+            .cte("eligible_trucks")
+        )
+
+        latest_location = (
+            select(
+                LocationLog.truck_id,
+                LocationLog._coords_raw,
+            )
+            .join(
+                eligible_trucks,
+                eligible_trucks.c.id == LocationLog.truck_id,
+            )
+            .distinct(LocationLog.truck_id)
+            .order_by(
+                LocationLog.truck_id,
+                LocationLog.gps_time.desc(),
+            )
+            .cte("latest_location")
+        )
+
+        distance_expr_meters = func.ST_DistanceSphere(
+            latest_location.c._coords_raw,
+            pickup_point,
+        )
+
+        stmt = (
+            select(
+                eligible_trucks.c.organization_id.label("org_id"),
+                func.count(eligible_trucks.c.id).label(
+                    "available_trucks"
+                ),
+                func.min(distance_expr_meters / 1000).label(
+                    "nearest_distance"
+                ),
+            )
+            .join(
+                latest_location,
+                latest_location.c.truck_id == eligible_trucks.c.id,
+            )
+            .group_by(eligible_trucks.c.organization_id)
+        )
+
+        rows = self.db.execute(stmt).all()
+
+        result: Dict[int, Dict[str, float]] = {}
+
+        for row in rows:
+            result[row.org_id] = {
+                "available_trucks": int(row.available_trucks),
+                "nearest_distance": float(row.nearest_distance),
+            }
+
+        return result

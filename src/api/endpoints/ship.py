@@ -40,6 +40,7 @@ from src.repositories.location_log_repository import LocationLogRepository
 from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only
 from src.core.exceptions import CustomHTTPException
 from src.core.tracking_utils import generate_tracking_number,is_valid_tracking_number
+from src.core.location_utils import get_location_coordinates
 from src.api.schemas.ship import (
     AssignShipItemsRequest, ShipCreate, ShipItemResponse, ShipItemShipperResponse, ShipTransporterPaginatedResponse, ShipTransporterResponse, ShipUpdate, ShipResponse, ShipPaginatedResponse,AssignContainersRequest, TransporterSuggestion, TransporterSuggestionResponse
 )
@@ -393,6 +394,25 @@ def get_ship_by_transporter(
     return repo.get_ship_by_transporter(transporter_id=organization_id, ship_id=ship_id)
 
 
+# @cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
+# def get_price_qoute_for_ship(
+#     id: int,
+#     container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
+#     ship_repo: ShipRepository = Depends(get_shared_ship_repo),
+#     quote_repo: PriceQuoteRepository = Depends(get_quote_repo),
+# ):
+#     ship: Ship = ship_repo.get(id)
+#     containers: List[Container] = container_repo.get_container_by_ship_id(ship_id=id)
+#     weight_list: List[float] = container_repo.process_mixed_containers(containers_list=containers)
+
+#     return quote_repo.find_price_quotes_grouped_by_organization(
+#         origin=ship.origin,
+#         destination=ship.destination,
+#         gross_weights=weight_list,
+#         container_size=len(containers)
+#      )
+
+
 @cs_router.get("/ship/{id}/price-qoute", response_model=List[OrganizationPriceQuotesSchema])
 def get_price_qoute_for_ship(
     id: int,
@@ -404,13 +424,53 @@ def get_price_qoute_for_ship(
     containers: List[Container] = container_repo.get_container_by_ship_id(ship_id=id)
     weight_list: List[float] = container_repo.process_mixed_containers(containers_list=containers)
 
-
-    return quote_repo.find_price_quotes_grouped_by_organization(
+    # Step 1: Fetch price quotes grouped by organization (existing logic)
+    price_results = quote_repo.find_price_quotes_grouped_by_organization(
         origin=ship.origin,
         destination=ship.destination,
         gross_weights=weight_list,
         container_size=len(containers)
     )
+
+    if not price_results:
+        return []
+
+    # Step 2: Extract organization IDs from price results
+    org_ids = [item.organization.id for item in price_results]
+
+    # Step 3: Get proximity + availability info
+    pickup_lat, pickup_lng = get_location_coordinates(ship.origin.name)
+    proximity_data = quote_repo.get_proximity_and_availability(
+        organization_ids=org_ids,
+        pickup_lat=pickup_lat,
+        pickup_lng=pickup_lng,
+    )
+
+    # Step 4: Merge proximity info into price results and filter unavailable orgs
+    filtered_results = []
+    for item in price_results:
+        org_id = item.organization.id
+        if org_id in proximity_data and proximity_data[org_id]["available_trucks"] > 0:
+            item.organization.available_trucks = proximity_data[org_id]["available_trucks"]
+            item.organization.nearest_distance = proximity_data[org_id]["nearest_distance"]
+            filtered_results.append(item)
+
+    # Step 5: Sort by nearest_distance → available_trucks (desc) → amount
+    filtered_results.sort(
+        key=lambda x: (
+            x.organization.nearest_distance if x.organization.nearest_distance is not None else float("inf"),
+            -x.organization.available_trucks if x.organization.available_trucks is not None else 0,
+            x.organization.amount
+        )
+    )
+
+    return filtered_results
+
+
+
+
+
+
 
 
 

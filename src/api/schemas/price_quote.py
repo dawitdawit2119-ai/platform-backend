@@ -135,6 +135,9 @@ class OrganizationPriceQoute(BaseModel):
     email: EmailStr
     phone: str
     amount: Decimal
+    # ── New fields for proximity + availability ──
+    available_trucks: Optional[int] = None
+    nearest_distance: Optional[float] = None
 
 
 # class PriceQuoteSchema(BaseModel):
