@@ -16,7 +16,7 @@ def validate_tracking_number(tracking_number: str):
         )
     
 
-def validate_ship_status(status: ShipStatusEnum):
+def validate_tracking_ship_status(status: ShipStatusEnum):
     if status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,

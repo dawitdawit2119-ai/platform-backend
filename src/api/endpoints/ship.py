@@ -49,7 +49,8 @@ from src.api.schemas.generic import GenericCUDResponse
 from src.api.endpoints import ship_document
 from src.services.document import DocumentService
 from src.validation.payment import validate_manual_confirmation
-from src.validation.public_tracking import validate_ship_status, validate_tracking_number
+from src.validation.public_tracking import validate_tracking_number, validate_tracking_ship_status
+from src.services.payment_fulfillment_service import PaymentFulfillmentService
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
@@ -70,6 +71,7 @@ get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_user_aware_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item = get_tenant_aware_repository(ShipItemRepository)
 get_user_aware_ship_itm_container_repo = get_user_aware_repository(ShipItemContainerRepository)
+fulfillment_service = PaymentFulfillmentService()
 
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
@@ -774,36 +776,7 @@ def get_payment_for_ship(
     )
 
 
-@public_router.get(
-    "/{tracking_number}",
-    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
-)
-async def track_ship(
-    tracking_number: str,
-    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
-    location_repo: LocationLogRepository = Depends(get_location_log_repo),
-):
 
-    validate_tracking_number(tracking_number=tracking_number)
-    ship = ship_repo.get_by_tracking_number(tracking_number)
-
-    validate_ship_status(status = ship.status)
-
-    result: List[PublicTrackingFilter] = [
-        PublicTrackingFilter(
-            truck_id=item.truck_id,
-            updated_at=item.updated_at,
-            ship_item=PublicShipItemResponse.from_orm(item)
-        )
-        for item in ship.ship_items
-        if item.truck_id
-    ]
-
-    return GenericCUDResponse(
-        status=True,
-        success_message=f"Tracking data for ship {tracking_number}",
-        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
-    )
 
 
 @cs_router.get(
@@ -848,12 +821,8 @@ async def get_ship_documents_for_transporter(
     Get all documents for a ship (Transporter read-only).
     """
 
-    # 1️⃣ Ensure ship exists
     ship = ship_repo.get(ship_id)
-
     transporter_id = user.get("organization_id")
-
-    # 2️⃣ Ensure transporter is associated with the ship
     is_associated = any(
         item.transporter_id == transporter_id
         for item in ship.ship_items
@@ -866,10 +835,7 @@ async def get_ship_documents_for_transporter(
             code="TRANSPORTER_NOT_ASSOCIATED_WITH_SHIP",
         )
 
-    # 3️⃣ Fetch ship documents
     docs = document_repo.get_by_ship_id(ship_id)
-
-    # 4️⃣ Build response with presigned URLs
     documents = [
         await DocumentService.to_ship_document_response(doc=doc)
         for doc in docs
@@ -881,54 +847,135 @@ async def get_ship_documents_for_transporter(
     )
 
 
+"""
+
+TRACKING 
+
+"""
 
 
-@cs_router.get(
-    "/track-for-cs/{ship_item_id}",
-    response_model=GenericCUDResponse[TruckLocationResponse],
+@public_router.get(
+    "/{tracking_number}",
+    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
 )
-def track_ship_for_cs(
-    ship_item_id: int,
-    ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
+async def track_ship(
+    tracking_number: str,
+    ship_repo: ShipRepository = Depends(get_shared_ship_repo),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):
-    # 1️⃣ Fetch ship item and validate tracking eligibility
-    ship_item = ship_item_repo.get(ship_item_id)
 
-    if ship_item.status != ShipItemStatusEnum.STARTED:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Tracking is only available for ship items started.",
-            code="SHIP_ITEM_NOT_TRACKABLE",
+    validate_tracking_number(tracking_number=tracking_number)
+    ship = ship_repo.get_by_tracking_number(tracking_number)
+
+    validate_tracking_ship_status(status = ship.status)
+
+    result: List[PublicTrackingFilter] = [
+        PublicTrackingFilter(
+            truck_id=item.truck_id,
+            updated_at=item.updated_at,
+            ship_item=PublicShipItemResponse.from_orm(item)
         )
+        for item in ship.ship_items
+        if item.truck_id
+    ]
 
-    # 2️⃣ Validate truck assignment
-    if not ship_item.truck_id:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "No truck has been assigned to this shipment yet.",
-            code="TRUCK_NOT_ASSIGNED",
-        )
-
-    # 3️⃣ Use existing repo method (array input)
-    truck_location_list = location_repo.get_latest_locations_for_trucks([ship_item.truck_id])
-    if not truck_location_list:
-        raise CustomHTTPException(
-            status.HTTP_404_NOT_FOUND,
-            "No tracking data available for the assigned truck",
-            code="TRACKING_DATA_NOT_FOUND",
-        )
-    # 4️⃣ Take the first (and only) truck location
-    truck_location = TruckLocationResponse.model_validate(truck_location_list[0])
-
-    # 5️⃣ Return single truck location
     return GenericCUDResponse(
         status=True,
-        success_message="Latest truck tracking data retrieved successfully.",
-        result=truck_location,
+        success_message=f"Tracking data for ship {tracking_number}",
+        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+    )
+
+@router.get(
+    "/track-for-shipper/{ship_id}",
+    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
+)
+async def track_ship_for_shipper(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_tenant_aware_repository(ShipRepository)),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):    
+    ship: Ship = ship_repo.get(id=ship_id)
+    validate_tracking_ship_status(status = ship.status)
+    result: List[PublicTrackingFilter] = [
+        PublicTrackingFilter(
+            truck_id=item.truck_id,
+            updated_at=item.updated_at,
+            ship_item=PublicShipItemResponse.from_orm(item)
+        )
+        for item in ship.ship_items
+        if item.truck_id
+    ]
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Tracking data",
+        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+    )
+
+@cs_router.get(
+    "/track-for-cs/{ship_id}",
+    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
+)
+async def track_ship_for_cs(
+    ship_id: int,
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):    
+    ship: Ship = ship_repo.get(id=ship_id)
+    validate_tracking_ship_status(status = ship.status)
+    result: List[PublicTrackingFilter] = [
+        PublicTrackingFilter(
+            truck_id=item.truck_id,
+            updated_at=item.updated_at,
+            ship_item=PublicShipItemResponse.from_orm(item)
+        )
+        for item in ship.ship_items
+        if item.truck_id
+    ]
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Tracking data",
+        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+    )
+
+@transporter_router.get(
+    "/track-for-transporter/{ship_id}",
+    response_model=GenericCUDResponse[List[PublicTrackingResponse]]
+)
+async def track_ship_for_transporter(
+    ship_id: int,
+    organization_id: int = Depends(get_current_user_tenant),
+    ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
+    location_repo: LocationLogRepository = Depends(get_location_log_repo),
+):    
+    ship: Ship = ship_repo.get(id=ship_id)
+    ship_items: List[ShipItem] = ship.ship_items
+    validate_tracking_ship_status(status = ship.status)
+    result: List[PublicTrackingFilter] = [
+        PublicTrackingFilter(
+            truck_id=item.truck_id,
+            updated_at=item.updated_at,
+            ship_item=PublicShipItemResponse.from_orm(item)
+        )
+        for item in ship_items
+        if item.truck_id and item.transporter_id == organization_id
+    ]
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Tracking data",
+        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
     )
 
 
+
+"""
+
+    PAYMENT
+
+"""
+ 
 @cs_router.get("/payments", response_model=PaginatedPaymentResponse)
 def list_payments_cs(
     page: int = Query(1, ge=1),
@@ -945,27 +992,11 @@ def list_payments_cs(
 ):
 
     payments, total,  page, per_page, total_pages = repo.list_payments(
-        page=page,
-        per_page=per_page,
-        payment_id=payment_id,
-        ship_id=ship_id,
-        transporter_id=transporter_id,
-        payment_method=payment_method,
-        confirmation_method=confirmation_method,
-        paid=paid,
+        page=page,  per_page=per_page, payment_id=payment_id, ship_id=ship_id, transporter_id=transporter_id,
+        payment_method=payment_method, confirmation_method=confirmation_method, paid=paid,
     )
 
-    return PaginatedPaymentResponse(
-        items=payments, #[PaymentResponse.model_validate(p) for p in payments],
-        total=total,
-        page=page,
-        per_page=per_page,
-        pages=total_pages
-    )
-
-from src.services.payment_fulfillment_service import PaymentFulfillmentService
-
-fulfillment_service = PaymentFulfillmentService()
+    return PaginatedPaymentResponse( items=payments, total=total, page=page, per_page=per_page, pages=total_pages)
 
 @cs_router.patch("/payments/confirm/{id}")
 def confirm_manual_payment_by_cs(
@@ -974,9 +1005,7 @@ def confirm_manual_payment_by_cs(
 ):
     payment: Payment = repo.get(id=id)
     validate_manual_confirmation(payment=payment)
-    
     repo.mark_as_paid(id=payment.id)
-
     fulfillment_service.start_ship_items(payment)
 
 
