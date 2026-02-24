@@ -1,19 +1,9 @@
 from __future__ import annotations
-
-from datetime import datetime,timezone
+from datetime import datetime, timezone
 from typing import List, Optional
 
-from pydantic import (
-    BaseModel,
-    ConfigDict,
-    Field,
-    field_validator,
-    model_validator,
-)
-
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.api.schemas.generic import PaginatedResponse
-
-# Base
 
 class GPSDeviceBase(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -29,9 +19,16 @@ class GPSDeviceBase(BaseModel):
 
     status: bool = Field(default=True)
 
-    # Validators
 
-    @field_validator("external_device_id", "imei_number")
+
+class GPSDeviceCreate(GPSDeviceBase):
+    truck_id: Optional[int] = Field(
+        default=None,
+        gt=0,
+        description="Truck ID to bind the GPS device to",
+    )
+
+    @field_validator("external_device_id", "imei_number", mode="before")
     @classmethod
     def not_blank(cls, v: str) -> str:
         if not v.strip():
@@ -41,7 +38,6 @@ class GPSDeviceBase(BaseModel):
     @field_validator("last_synced_at")
     @classmethod
     def last_sync_not_future(cls, v: datetime) -> datetime:
-        # Ensure v is UTC-aware
         if v.tzinfo is None:
             v = v.replace(tzinfo=timezone.utc)
         now = datetime.now(timezone.utc)
@@ -52,7 +48,6 @@ class GPSDeviceBase(BaseModel):
     @field_validator("expire_date")
     @classmethod
     def expire_date_not_past(cls, v: datetime) -> datetime:
-        # Ensure v is UTC-aware
         if v.tzinfo is None:
             v = v.replace(tzinfo=timezone.utc)
         now = datetime.now(timezone.utc)
@@ -60,18 +55,6 @@ class GPSDeviceBase(BaseModel):
             raise ValueError("expire_date must be a future date")
         return v
 
-
-
-# Create
-
-class GPSDeviceCreate(GPSDeviceBase):
-    truck_id: Optional[int] = Field(
-        default=None,
-        gt=0,
-        description="Truck ID to bind the GPS device to",
-    )
-
-# Update
 
 class GPSDeviceUpdate(BaseModel):
     model_config = ConfigDict(from_attributes=True)
@@ -92,9 +75,7 @@ class GPSDeviceUpdate(BaseModel):
         description="Set to null to unlink, or provide truck_id to assign",
     )
 
-    # Validators
-
-    @field_validator("external_device_id", "imei_number")
+    @field_validator("external_device_id", "imei_number", mode="before")
     @classmethod
     def optional_not_blank(cls, v: Optional[str]) -> Optional[str]:
         if v is not None and not v.strip():
@@ -105,7 +86,6 @@ class GPSDeviceUpdate(BaseModel):
     @classmethod
     def optional_last_sync_not_future(cls, v: Optional[datetime]) -> Optional[datetime]:
         if v:
-            # Convert v to UTC-aware if naive
             if v.tzinfo is None:
                 v = v.replace(tzinfo=timezone.utc)
             now = datetime.now(timezone.utc)
@@ -117,14 +97,13 @@ class GPSDeviceUpdate(BaseModel):
     @classmethod
     def optional_expire_date_not_past(cls, v: Optional[datetime]) -> Optional[datetime]:
         if v:
-            # Convert v to UTC-aware if naive
             if v.tzinfo is None:
                 v = v.replace(tzinfo=timezone.utc)
             now = datetime.now(timezone.utc)
             if v <= now:
                 raise ValueError("expire_date must be a future date")
         return v
-# Response
+
 
 class GPSDeviceResponse(GPSDeviceBase):
     model_config = ConfigDict(from_attributes=True)
@@ -133,6 +112,7 @@ class GPSDeviceResponse(GPSDeviceBase):
     organization_id: int
     created_at: datetime
     updated_at: datetime
-# Pagination
+
+
 class GPSDevicePaginatedResponse(PaginatedResponse):
     items: List[GPSDeviceResponse]

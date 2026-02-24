@@ -125,7 +125,8 @@ def update_gps_device(
         if linked_truck != None and linked_truck.id != truck.id:
             linked_truck.gps_device = None
     else:
-        #IF truck not set unlink gps-device
+    # If truck not set, unlink gps-device safely
+     if linked_truck:
         linked_truck.gps_device = None
     
     repo.commit()
