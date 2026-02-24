@@ -301,12 +301,36 @@ def assign_containers_to_ship(
     ship = ship_repo.get(ship_id)
     containers = [container_repo.get(c_id) for c_id in payload.container_ids]
 
+
+    #Check for duplicate container_numbers in the request itself
+    numbers_in_request = [c.container_number for c in containers]
+    duplicates_in_request = set([x for x in numbers_in_request if numbers_in_request.count(x) > 1])
+    if duplicates_in_request:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Duplicate container numbers in request: {', '.join(duplicates_in_request)}",
+            code="DUPLICATE_CONTAINER_NUMBER_IN_REQUEST"
+        )
+
     for container in containers:
         if container.ship_id is not None:
             raise CustomHTTPException(
                 status.HTTP_400_BAD_REQUEST,
                 f"Container {container.id} is already assigned to ship {container.ship_id}",
                 code="CONTAINER_ALREADY_ASSIGNED"
+            )
+
+
+    #  Check container_number duplication for each container
+    for container in containers:
+        if container_repo.is_container_number_duplicate_in_ship(
+            ship_id=ship.id,
+            container_number=container.container_number
+        ):
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Container number '{container.container_number}' already exists in this ship",
+                code="DUPLICATE_CONTAINER_NUMBER_IN_SHIP"
             )
 
     for container in containers:

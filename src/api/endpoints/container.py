@@ -103,7 +103,19 @@ def list_containers_for_cs(
 
 @router.post("/",dependencies=[Depends(shipper_only)], status_code=status.HTTP_201_CREATED)
 def create_container(payload: ContainerCreate, repo: ContainerRepository = Depends(get_container_repo)):
-    container = repo.create(payload.model_dump())
+    data = payload.model_dump()
+    if data.get("ship_id") is not None:
+        if repo.is_container_number_duplicate_in_ship(
+            ship_id=data["ship_id"],
+            container_number=data["container_number"]
+        ):
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Container number '{data['container_number']}' already exists in this ship",
+                code="DUPLICATE_CONTAINER_NUMBER_IN_SHIP"
+            )
+
+    container = repo.create(data)
     return GenericCUDResponse(
         status=True,
         success_message="Container created successfully",
@@ -129,7 +141,21 @@ def update_container(id: int, req: ContainerUpdate, repo: ContainerRepository = 
             code="CONTAINER_RESTRICTED_STATUS"
         )
 
-    updated = repo.update(id, req.model_dump(exclude_unset=True))
+
+    update_data = req.model_dump(exclude_unset=True)
+    #Only validate if container_number is being changed and container belongs to a ship
+    if "container_number" in update_data and container.ship_id is not None:
+        if repo.is_container_number_duplicate_in_ship(
+            ship_id=container.ship_id,
+            container_number=update_data["container_number"],
+            exclude_container_id=container.id
+        ):
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Container number '{update_data['container_number']}' already exists in this ship",
+                code="DUPLICATE_CONTAINER_NUMBER_IN_SHIP"
+            )
+    updated = repo.update(id, update_data)
     return GenericCUDResponse(
         status=True,
         success_message="Container updated successfully",

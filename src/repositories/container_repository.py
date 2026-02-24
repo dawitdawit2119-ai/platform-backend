@@ -166,3 +166,22 @@ class ContainerRepository(BaseRepository[Container]):
 
         result = self.db.execute(stmt)
         return result.scalars().all()
+
+
+
+    def is_container_number_duplicate_in_ship(
+        self,
+        ship_id: int,
+        container_number: str,
+        exclude_container_id: Optional[int] = None,
+    ) -> bool:
+        stmt = select(Container).where(
+            Container.ship_id == ship_id,
+            Container.container_number == container_number,
+            Container.deleted.is_(False),
+        )
+        if exclude_container_id:
+            stmt = stmt.where(Container.id != exclude_container_id)
+
+        existing = self.db.scalars(stmt).first()
+        return existing is not None
