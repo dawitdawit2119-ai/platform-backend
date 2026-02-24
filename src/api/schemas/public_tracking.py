@@ -1,6 +1,6 @@
 from datetime import datetime
 from typing import List, Optional
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, computed_field
 
 from src.api.schemas.container import ReturnLocationInfo
 from src.domain.enums.container import ContainerSizeEnum, ContainerTypeEnum
@@ -61,5 +61,11 @@ class LocationLogResponse(BaseModel):
 # DTO for final public tracking result
 class PublicTrackingResponse(BaseModel):
     truck_id: int
+
+    @computed_field
+    @property
+    def count_location_log(self) -> int:
+        return len(self.location_log)
     ship_item: PublicShipItemResponse  # from your existing DTO
     location_log: List[LocationLogResponse] = []
+

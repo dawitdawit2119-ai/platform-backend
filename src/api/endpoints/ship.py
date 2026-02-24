@@ -12,7 +12,7 @@ from src.api.schemas.location_log import TruckLocationResponse
 from src.api.schemas.public_tracking import PublicTrackingFilter, PublicShipItemResponse, PublicTrackingResponse
 from src.api.schemas.ship_document import ShipDocumentsResponse
 from src.domain.enums.container import ContainerStatusEnum
-from src.domain.enums.location import LocationEnum
+from src.domain.enums.location import LocationEnum, TrajectoryFilterTypeEnum
 from src.domain.enums.payment import ConfirmationMethodEnum, PaymentMethodEnum
 from src.domain.enums.ship import ShipStatusEnum
 from src.domain.enums.ship_item import ShipItemStatusEnum
@@ -884,6 +884,10 @@ TRACKING
 )
 async def track_ship(
     tracking_number: str,
+    filter_type: TrajectoryFilterTypeEnum = Query(
+            default=TrajectoryFilterTypeEnum.TIME,
+            description="Filter trajectories by status"
+    ),
     ship_repo: ShipRepository = Depends(get_shared_ship_repo),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):
@@ -903,10 +907,18 @@ async def track_ship(
         if item.truck_id
     ]
 
+    location_log_result = {}
+    if filter_type == TrajectoryFilterTypeEnum.ALL:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_all(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.TIME:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_time(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.DISTANCE:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_distance(filters=result)
+
     return GenericCUDResponse(
         status=True,
         success_message=f"Tracking data for ship {tracking_number}",
-        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+        result=location_log_result
     )
 
 @router.get(
@@ -915,6 +927,10 @@ async def track_ship(
 )
 async def track_ship_for_shipper(
     ship_id: int,
+    filter_type: TrajectoryFilterTypeEnum = Query(
+        default=TrajectoryFilterTypeEnum.TIME,
+        description="Filter trajectories by status"
+    ),
     ship_repo: ShipRepository = Depends(get_tenant_aware_repository(ShipRepository)),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):    
@@ -930,10 +946,18 @@ async def track_ship_for_shipper(
         if item.truck_id
     ]
 
+    location_log_result = {}
+    if filter_type == TrajectoryFilterTypeEnum.ALL:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_all(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.TIME:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_time(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.DISTANCE:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_distance(filters=result)
+
     return GenericCUDResponse(
         status=True,
-        success_message=f"Tracking data",
-        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+        success_message=f"Tracking data for ship",
+        result=location_log_result
     )
 
 @cs_router.get(
@@ -942,6 +966,10 @@ async def track_ship_for_shipper(
 )
 async def track_ship_for_cs(
     ship_id: int,
+    filter_type: TrajectoryFilterTypeEnum = Query(
+        default=TrajectoryFilterTypeEnum.TIME,
+        description="Filter trajectories by status"
+    ),
     ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
 ):    
@@ -957,10 +985,18 @@ async def track_ship_for_cs(
         if item.truck_id
     ]
 
+    location_log_result = {}
+    if filter_type == TrajectoryFilterTypeEnum.ALL:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_all(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.TIME:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_time(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.DISTANCE:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_distance(filters=result)
+
     return GenericCUDResponse(
         status=True,
-        success_message=f"Tracking data",
-        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+        success_message=f"Tracking data for ship",
+        result=location_log_result
     )
 
 @transporter_router.get(
@@ -969,6 +1005,10 @@ async def track_ship_for_cs(
 )
 async def track_ship_for_transporter(
     ship_id: int,
+    filter_type: TrajectoryFilterTypeEnum = Query(
+        default=TrajectoryFilterTypeEnum.TIME,
+        description="Filter trajectories by status"
+    ),
     organization_id: int = Depends(get_current_user_tenant),
     ship_repo: ShipRepository = Depends(get_user_aware_repository(ShipRepository)),
     location_repo: LocationLogRepository = Depends(get_location_log_repo),
@@ -986,10 +1026,18 @@ async def track_ship_for_transporter(
         if item.truck_id and item.transporter_id == organization_id
     ]
 
+    location_log_result = {}
+    if filter_type == TrajectoryFilterTypeEnum.ALL:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_all(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.TIME:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_time(filters=result)
+    elif filter_type == TrajectoryFilterTypeEnum.DISTANCE:
+        location_log_result = await location_repo.get_locations_trajectory_for_trucks_with_distance(filters=result)
+
     return GenericCUDResponse(
         status=True,
-        success_message=f"Tracking data",
-        result=await location_repo.get_locations_trajectory_for_trucks(filters=result)
+        success_message=f"Tracking data for ship",
+        result=location_log_result
     )
 
 

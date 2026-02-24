@@ -16,3 +16,19 @@ class LocationEnum(Enum):
 
 
 
+class TrajectoryResolution(str, Enum):
+    LOW = "low"
+    MID = "mid"
+    HIGH = "high"
+
+RESOLUTION_MIDDLE_POINTS = {
+    TrajectoryResolution.LOW: 50,
+    TrajectoryResolution.MID: 100,
+    TrajectoryResolution.HIGH: 200, 
+}
+
+
+class TrajectoryFilterTypeEnum(str, Enum):
+    TIME = "time"
+    DISTANCE = "distance"
+    ALL = "all"
