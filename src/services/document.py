@@ -8,9 +8,10 @@ from typing import Set
 from fastapi import UploadFile, HTTPException, status
 
 from src.api.schemas.document import DocumentResponse
+from src.api.schemas.payment import ManualPaymenConfirmationtDetails, PaymentResponse
 from src.api.schemas.ship_document import ShipDocumentResponse
 from src.api.schemas.ship_item_document import ShipItemDocument_Response
-from src.models.models import Document, ShipDocument, ShipItemDocument
+from src.models.models import Document, Payment, ShipDocument, ShipItemDocument
 from src.services.s3_service import S3FileService
 
 ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg",".png"}
@@ -33,6 +34,32 @@ class DocumentService:
     async def save_on_aws_for_payment_reference_doc(cls, file: UploadFile, public: bool = False) -> Path:
         return await s3_service.upload_file_with_upload_prefix(file, public=public, s3_upload_prefix="payment_reference/")
     
+    @classmethod
+    async def to_payment_response(cls, payment: Payment)-> PaymentResponse:
+
+        manual_payment_details = payment.manual_payment_details
+        if payment.manual_payment_details:
+            manual_payment_details = ManualPaymenConfirmationtDetails.model_validate(payment.manual_payment_details)
+            try:
+                manual_payment_details.presigned_url = await s3_service.generate_presigned_url(
+                    manual_payment_details.reference_doc,
+                    manual_payment_details.reference_doc_ext) if manual_payment_details.reference_doc and manual_payment_details.reference_doc_ext else None
+            except Exception as ex:
+                pass
+        
+            
+        return PaymentResponse(
+            id = payment.id,
+            payment_type= payment.payment_type,
+            total=payment.total,
+            vat=payment.vat,
+            payment_method=payment.payment_method,
+            transaction_receipt=payment.transaction_receipt,
+            paid=payment.paid,
+            confirmation_method=payment.confirmation_method,
+            manual_payment_details=manual_payment_details
+        )
+        
     @classmethod
     async def to_document_response(cls, doc: Document) -> DocumentResponse:
         # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)

@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile,status
 import httpx
 from src.api.schemas.payment import ManualPaymenConfirmationtDetails, ManualPaymentConfirmationRequest
+from src.core.file_utils import validate_extension_from_filename
 from src.core.settings.settings import settings
 from src.core.app_logging import logger
 from src.core.exceptions import CustomHTTPException
@@ -156,7 +157,7 @@ async def manual_confirmation_request(
     payment: Payment  = payment_ship.payment
 
     validate_request_manual_confirmation(payment=payment)
-    
+
     reference_doc = None
     if reference_doc_file:
         reference_doc: str = await DocumentService.save_on_aws_for_payment_reference_doc(file=reference_doc_file, public=False)
@@ -164,6 +165,7 @@ async def manual_confirmation_request(
     manual_payment_details = ManualPaymenConfirmationtDetails(
         reference_id=reference_id,
         reference_doc=reference_doc,
+        reference_doc_ext=validate_extension_from_filename(reference_doc_file.filename) if reference_doc_file else None,
         reference_url=reference_url,
         date=date,
         note=note

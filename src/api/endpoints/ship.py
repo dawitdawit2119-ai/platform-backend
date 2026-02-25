@@ -1049,7 +1049,7 @@ async def track_ship_for_transporter(
 """
  
 @cs_router.get("/payments", response_model=PaginatedPaymentResponse)
-def list_payments_cs(
+async def list_payments_cs(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
 
@@ -1068,7 +1068,9 @@ def list_payments_cs(
         payment_method=payment_method, confirmation_method=confirmation_method, paid=paid,
     )
 
-    return PaginatedPaymentResponse( items=payments, total=total, page=page, per_page=per_page, pages=total_pages)
+    payment_response = [await DocumentService.to_payment_response(payment=payment) for payment in payments]
+
+    return PaginatedPaymentResponse( items=payment_response, total=total, page=page, per_page=per_page, pages=total_pages)
 
 @cs_router.patch("/payments/confirm/{id}")
 def confirm_manual_payment_by_cs(

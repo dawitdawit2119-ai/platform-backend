@@ -14,10 +14,11 @@ class ManualPaymenConfirmationtDetails(BaseModel):
         None, description="Bank slip number, deposit reference, receipt ID, etc."
     )
     reference_doc: Optional[str] = Field(None, description="Reference to uploaded receipt")
-    reference_url: Optional[str] = Field(None, description="Reference to uploaded receipt")
+    reference_doc_ext: Optional[str] = Field(None, description="Reference to ext uploaded receipt")
+    reference_url: Optional[str] = Field(None, description="Reference url")
     date: Optional[datetime] = None
     note: Optional[str] = Field(None, description="Any extra comment or description")
-
+    presigned_url: Optional[str] = Field(None, description="Pre-signed url")
     model_config = {"extra": "forbid"}
 
     
