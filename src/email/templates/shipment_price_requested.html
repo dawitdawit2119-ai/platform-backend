@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Shipment Price Requested</h2>
+
+<p>Hello {{ shipper_name }},</p>
+
+<p>Your shipment has been submitted for pricing.</p>
+
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+  <tr>
+    <td><strong>Tracking Number:</strong></td>
+    <td>{{ tracking_number }}</td>
+  </tr>
+  <tr>
+    <td><strong>Containers:</strong></td>
+    <td>{{ container_count }}</td>
+  </tr>
+  <tr>
+    <td><strong>Origin:</strong></td>
+    <td>{{ origin }}</td>
+  </tr>
+  <tr>
+    <td><strong>Destination:</strong></td>
+    <td>{{ destination }}</td>
+  </tr>
+  <tr>
+    <td><strong>Pickup Date:</strong></td>
+    <td>{{ pickup_date }}</td>
+  </tr>
+  <tr>
+    <td><strong>Delivery Date:</strong></td>
+    <td>{{ delivery_date }}</td>
+  </tr>
+</table>
+
+<p>Our team will review and provide pricing shortly.</p>
+
+{% endblock %}

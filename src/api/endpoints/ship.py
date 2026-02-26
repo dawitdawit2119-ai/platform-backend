@@ -51,6 +51,8 @@ from src.services.document import DocumentService
 from src.validation.payment import validate_manual_confirmation
 from src.validation.public_tracking import validate_tracking_number, validate_tracking_ship_status
 from src.services.payment_fulfillment_service import PaymentFulfillmentService
+from src.aws_sqs_client.dependencies import get_sqs_client
+from src.aws_sqs_client.sqs_client import SQSClient
 
 router = APIRouter(dependencies=[Depends(shipper_only)])
 get_ship_repo = get_tenant_aware_repository(ShipRepository)
@@ -108,6 +110,8 @@ def generate_commission_payments_for_ship(
     for item in unpaid_items:
         items_by_transporter[item.transporter_id].append(item)
 
+    generated_payments = []
+
     for transporter_id, items in items_by_transporter.items():
         commission = sum(
             Decimal(item.computed_price) * COMMISSION_RATE
@@ -134,6 +138,17 @@ def generate_commission_payments_for_ship(
             "transporter_id": transporter_id,
         })
 
+        generated_payments.append({
+            "transporter_id": transporter_id,
+            "transporter": items[0].transporter,
+            "items": items,
+            "commission": commission,
+            "vat": vat,
+            "total": total,
+            "payment": payment,
+        })
+
+    return generated_payments
 
 
 @router.get("/", response_model=ShipPaginatedResponse)
@@ -207,12 +222,12 @@ def get_ship_for_cs(id: int, repo: ShipRepository = Depends(get_user_aware_ship_
     return ship
 
 @router.post("/", status_code=status.HTTP_201_CREATED)
-def create_ship(
+async def create_ship(
     payload: ShipCreate, 
     repo: ShipRepository = Depends(get_ship_repo), 
     current_user_payload: dict = Depends(get_current_user),
     document_repo: DocumentRepository = Depends(get_document_repo),
-
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     required_docs = [
     DocumentTypeEnum.TRADE_LICENCE,
@@ -238,6 +253,23 @@ def create_ship(
     ship_data["tracking_number"] = generate_tracking_number()
 
     ship = repo.create(ship_data)
+
+    # Publish shipment created event to SQS
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_shipment_created_email",
+            "payload": {
+                "to_email":ship.shipper.email ,
+                "shipper_name": ship.shipper.name,
+                "tracking_number": ship.tracking_number,
+                "origin": ship.origin.value,
+                "destination": ship.destination.value,
+                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+                "status": ship.status.value,
+            }
+        }
+    )
 
     return GenericCUDResponse(
         status=True,
@@ -550,12 +582,14 @@ def suggested_transporters(
     )
 
 
+
 @cs_router.post("/ship/{ship_id}/confirm-price", response_model=GenericCUDResponse)
-def confirm_ship_price(
+async def confirm_ship_price(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
     container_repo: ContainerRepository = Depends(get_user_aware_container_repo),
+    sqs_client: SQSClient = Depends(get_sqs_client),  
 ):
     # 1. Fetch ship
     ship = ship_repo.get(ship_id)
@@ -606,6 +640,27 @@ def confirm_ship_price(
     # 6.b Existing logic
     ship_repo.update(ship_id, {"status": ShipStatusEnum.PRICED})
 
+
+    # count containers
+    container_count = len(ship_containers)
+
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_price_confirmed_email",
+            "payload": {
+                "to_email": ship.shipper.email,
+                "shipper_name": ship.shipper.name,
+                "tracking_number": ship.tracking_number,
+                "container_count": container_count,
+                "origin": ship.origin.value,
+                "destination": ship.destination.value,
+                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+                "status": ShipStatusEnum.PRICED.value,
+            },
+        }
+    )
+
     return GenericCUDResponse(
         status=True,
         success_message=f"Ship {ship_id} price confirmed and status updated to PRICED",
@@ -614,11 +669,12 @@ def confirm_ship_price(
 
 
 @router.post("/ship/{ship_id}/price-request", response_model=GenericCUDResponse)
-def request_ship_price(
+async def request_ship_price(
     ship_id: int,
     ship_repo: ShipRepository = Depends(get_ship_repo),
     container_repo: ContainerRepository = Depends(get_container_repo),
     ship_document_repo: ShipDocumentRepository = Depends(get_ship_document_repo),
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     """
     Request price for a ship.
@@ -679,6 +735,25 @@ def request_ship_price(
         {"status": ShipStatusEnum.PRICE_REQUESTED},
     )
 
+    # count containers
+    container_count = len(ship_containers)
+
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_price_requested_email",
+            "payload": {
+                "to_email": ship.shipper.email,
+                "shipper_name": ship.shipper.name,
+                "tracking_number": ship.tracking_number,
+                "container_count": container_count,
+                "origin": ship.origin.value,
+                "destination": ship.destination.value,
+                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+            },
+        }
+    )
+
     return GenericCUDResponse(
         status=True,
         success_message=f"Ship {ship_id} price requested successfully",
@@ -687,7 +762,7 @@ def request_ship_price(
 
 
 @router.post("/ship/{ship_id}/accept-ship", response_model=GenericCUDResponse)
-def accept_ship(
+async def accept_ship(
     ship_id: int,
     payload: AssignShipItemsRequest,
     ship_repo: ShipRepository = Depends(get_ship_repo),
@@ -696,6 +771,7 @@ def accept_ship(
     container_repo: ContainerRepository = Depends(get_container_repo),
     payment_repo:PaymentRepository = Depends(get_payment_repo),
     payment_ship_repo:PaymentShipRepository = Depends(get_payment_ship_repo),
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
 
     # 1. Fetch ship
@@ -760,7 +836,43 @@ def accept_ship(
     ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
 
     # 8. Generate commission payments for transporters
-    generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo,payment_ship_repo)
+    generated_payments   = generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo,payment_ship_repo)
+
+
+    # Notify shipper
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_ship_accepted_email",
+            "payload": {
+                "to_email": ship.shipper.email,
+                "shipper_name": ship.shipper.name,
+                "tracking_number": ship.tracking_number,
+                "ship_item_count": len(current_ship_items),
+                "origin": ship.origin.value,
+                "destination": ship.destination.value,
+                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+                "status": ShipStatusEnum.ACCEPTED_BY_SHIPPER.value,
+            },
+        }
+    )
+
+    # Notify transporters (one email per transporter)
+    for data in generated_payments:
+        await sqs_client.publish_message(
+            message_body={
+                "job_type": "send_commission_email",
+                "payload": {
+                    "to_email": data["transporter"].email,
+                    "transporter_name": data["transporter"].name,
+                    "ship_tracking_number": ship.tracking_number,
+                    "ship_item_count": len(data["items"]),
+                    "commission": f"{data['commission']:.2f}",
+                    "vat": f"{data['vat']:.2f}",
+                    "total": f"{data['total']:.2f}",
+                },
+            }
+        )
 
     return GenericCUDResponse(
         status=True,
@@ -1073,16 +1185,48 @@ async def list_payments_cs(
     return PaginatedPaymentResponse( items=payment_response, total=total, page=page, per_page=per_page, pages=total_pages)
 
 @cs_router.patch("/payments/confirm/{id}")
-def confirm_manual_payment_by_cs(
+async def confirm_manual_payment_by_cs(
     id: int,
     repo: PaymentRepository = Depends(get_user_aware_repository(PaymentRepository)),
+    sqs_client = Depends(get_sqs_client)
+
 ):
     payment: Payment = repo.get(id=id)
     validate_manual_confirmation(payment=payment)
     repo.mark_as_paid(id=payment.id)
     fulfillment_service.start_ship_items(payment)
+    # Transporter paid email
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_commission_paid_email",
+            "payload": {
+                "to_email": payment.ship_items[0].transporter.email,
+                "transporter_name": payment.ship_items[0].transporter.name,
+                "ship_tracking_number": payment.ship_items[0].ship.tracking_number,
+                "ship_item_count": len(payment.ship_items),
+                "commission": f"{payment.total - payment.vat:.2f}",
+                "vat": f"{payment.vat:.2f}",
+                "total": f"{payment.total:.2f}",
+            },
+        }
+    )
 
-
-
-
-    
+    # Shipper transporter moving email
+    ship = payment.ship_items[0].ship
+    transporter = payment.ship_items[0].transporter
+    await sqs_client.publish_message(
+        message_body={
+            "job_type": "send_transporter_moving_email",
+            "payload": {
+                "to_email": ship.shipper.email,
+                "shipper_name": ship.shipper.name,
+                "transporter_name": transporter.name,
+                "ship_tracking_number": ship.tracking_number,
+                "ship_item_count": len(payment.ship_items),
+                "origin": ship.origin.value,
+                "destination": ship.destination.value,
+                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+            },
+        }
+    )

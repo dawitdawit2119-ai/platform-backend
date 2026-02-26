@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Shipment Created Successfully</h2>
+
+<p>Hello {{ shipper_name }},</p>
+
+<p>Your shipment has been successfully created.</p>
+
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+  <tr>
+    <td><strong>Tracking Number:</strong></td>
+    <td>{{ tracking_number }}</td>
+  </tr>
+  <tr>
+    <td><strong>Origin:</strong></td>
+    <td>{{ origin }}</td>
+  </tr>
+  <tr>
+    <td><strong>Destination:</strong></td>
+    <td>{{ destination }}</td>
+  </tr>
+  <tr>
+    <td><strong>Pickup Date:</strong></td>
+    <td>{{ pickup_date }}</td>
+  </tr>
+  <tr>
+    <td><strong>Delivery Date:</strong></td>
+    <td>{{ delivery_date }}</td>
+  </tr>
+  <tr>
+    <td><strong>Status:</strong></td>
+    <td>{{ status }}</td>
+  </tr>
+</table>
+
+<p>We will notify you as the shipment progresses.</p>
+
+{% endblock %}

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Commission Payment Received</h2>
+
+<p>Hello {{ transporter_name }},</p>
+
+<p>Your commission for shipment <strong>{{ ship_tracking_number }}</strong> has been successfully received.</p>
+
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+  <tr><td><strong>ShipItem Count:</strong></td><td>{{ ship_item_count }}</td></tr>
+  <tr><td><strong>Commission:</strong></td><td>{{ commission }}</td></tr>
+  <tr><td><strong>VAT:</strong></td><td>{{ vat }}</td></tr>
+  <tr><td><strong>Total Paid:</strong></td><td>{{ total }}</td></tr>
+</table>
+
+<p>
+<a href="{{ portal_url }}" style="background-color:#1a73e8;color:white;padding:6px 10px;text-decoration:none;border-radius:4px;font-size:14px;">
+Login to Portal
+</a>
+to view details.
+</p>
+
+<p>Thank you for choosing our service.</p>
+{% endblock %}

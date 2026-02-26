@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Transporter Moving to Pickup</h2>
+
+<p>Hello {{ shipper_name }},</p>
+
+<p>The transporter <strong>{{ transporter_name }}</strong> is moving to pickup location for shipment <strong>{{ ship_tracking_number }}</strong>.</p>
+
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+  <tr><td><strong>ShipItem Count:</strong></td><td>{{ ship_item_count }}</td></tr>
+  <tr><td><strong>Origin:</strong></td><td>{{ origin }}</td></tr>
+  <tr><td><strong>Destination:</strong></td><td>{{ destination }}</td></tr>
+  <tr><td><strong>Pickup Date:</strong></td><td>{{ pickup_date }}</td></tr>
+  <tr><td><strong>Delivery Date:</strong></td><td>{{ delivery_date }}</td></tr>
+</table>
+
+<p>
+<a href="{{ portal_url }}" style="background-color:#1a73e8;color:white;padding:6px 10px;text-decoration:none;border-radius:4px;font-size:14px;">
+Login to Portal
+</a>
+to track progress.
+</p>
+{% endblock %}

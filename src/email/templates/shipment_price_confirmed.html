@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Shipment Price Confirmed</h2>
+
+<p>Hello {{ shipper_name }},</p>
+
+<p>Good news! The price for your shipment has been confirmed.</p>
+
+<table width="100%" cellpadding="6" cellspacing="0" style="border-collapse: collapse;">
+  <tr>
+    <td><strong>Tracking Number:</strong></td>
+    <td>{{ tracking_number }}</td>
+  </tr>
+  <tr>
+    <td><strong>Containers:</strong></td>
+    <td>{{ container_count }}</td>
+  </tr>
+  <tr>
+    <td><strong>Origin:</strong></td>
+    <td>{{ origin }}</td>
+  </tr>
+  <tr>
+    <td><strong>Destination:</strong></td>
+    <td>{{ destination }}</td>
+  </tr>
+  <tr>
+    <td><strong>Pickup Date:</strong></td>
+    <td>{{ pickup_date }}</td>
+  </tr>
+  <tr>
+    <td><strong>Delivery Date:</strong></td>
+    <td>{{ delivery_date }}</td>
+  </tr>
+  <tr>
+    <td><strong>Status:</strong></td>
+    <td>{{ status }}</td>
+  </tr>
+</table>
+
+<p>
+You can now log in to your portal to review pricing details and proceed with the next steps.
+</p>
+
+<p>
+<a href="{{ portal_url }}" 
+   style="background-color:#1a73e8;color:white;padding:10px 18px;text-decoration:none;border-radius:4px;">
+   Login to Portal
+</a>
+</p>
+
+<p>Thank you for choosing our service.</p>
+
+{% endblock %}

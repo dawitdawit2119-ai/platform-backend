@@ -29,6 +29,8 @@ from src.repositories.document_repository import DocumentRepository
 from src.services.document import DocumentService
 from src.core.file_utils import validate_extension_from_filename
 from src.validation.ship_item import validate_create, validate_update
+from src.aws_sqs_client.dependencies import get_sqs_client
+from src.aws_sqs_client.sqs_client import SQSClient
 
 router = APIRouter()
 
@@ -845,6 +847,7 @@ async def mark_as_delivered_ship_item(
     repo_ship_item: ShipItemRepository =  Depends(get_user_aware_repository(ShipItemRepository)),
     repo_container: ContainerRepository =  Depends(get_user_aware_repository(ContainerRepository)),
     repo_ship: ShipRepository =  Depends(get_user_aware_repository(ShipRepository)),
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     
     ship_item: ShipItem = repo_ship_item.get(id=ship_item_id)
@@ -888,5 +891,21 @@ async def mark_as_delivered_ship_item(
     repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
     if repo_ship.are_all_ship_items_in_status(ship_id=ship_item.ship_id, expected_status=ShipItemStatusEnum.DELIVERED):
         repo_ship.update(id=ship_item.ship_id, obj_in={"status": ShipStatusEnum.COMPLETED})
+        ship = repo_ship.get(id=ship_item.ship_id)
+        # Push SQS job for shipper notification
+        await sqs_client.publish_message(
+            message_body={
+                "job_type": "send_ship_completed_email",
+                "payload": {
+                    "to_email": ship.shipper.email,
+                    "shipper_name": ship.shipper.name,
+                    "ship_tracking_number": ship.tracking_number,
+                    "ship_item_count": len(ship.ship_items),
+                    "origin": ship.origin.value,
+                    "destination": ship.destination.value,
+                    "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+                },
+            }
+        )
 
     return None
