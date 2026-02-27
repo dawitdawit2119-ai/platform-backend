@@ -1,5 +1,5 @@
 from typing import Optional, List, Tuple
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.base_repository import BaseRepository
@@ -96,33 +96,35 @@ class ShipRepository(BaseRepository[Ship]):
         transporter_id: int,
         ship_id: int,
     ):
-        stmt = (
-            select(Ship)
-            .join(Ship.ship_items)
-            .where(
-                ShipItem.transporter_id == transporter_id,
-                ShipItem.ship_id == ship_id,
-            )
+        """Get a Ship by ID, but only if it has at least one ShipItem for this transporter.
+        Loads ONLY the matching ShipItems (no duplication even if the ship has 100+ items)."""
+        stmt = select(Ship).where(
+            # Filter the Ship itself
+            Ship.id == ship_id,
+            # EXISTS = "does this ship have any item for this transporter?"
+            # → No JOIN → no duplicate Ship rows
+            exists().where(
+                (ShipItem.ship_id == Ship.id)
+                & (ShipItem.transporter_id == transporter_id)
+            ),
         )
 
         stmt = self._apply_deleted_filter(stmt, [False])
 
+        # Load the relationship + filter what gets loaded into ship.ship_items
+        # This is the version-compatible way (works in SQLAlchemy < 1.4 and 2.0+)
         stmt = stmt.options(
             selectinload(Ship.ship_items),
             with_loader_criteria(
                 ShipItem,
-                lambda cls: (
-                    (cls.transporter_id == transporter_id)
-                    & (cls.ship_id == ship_id)
-                ),
-                include_aliases=True,
+                ShipItem.transporter_id == transporter_id,
             ),
         )
 
         def action():
             return self.db.execute(stmt).scalars().one()
-        return self._execute(action)
 
+        return self._execute(action)
 
 
     def are_all_ship_items_in_status(
