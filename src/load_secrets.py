@@ -75,6 +75,9 @@ def load_secrets_from_aws():
                 'ADMIN_PHONE': 'ADMIN_PHONE',
                 'ADMIN_FIRST_NAME': 'ADMIN_FIRST_NAME',
                 'ADMIN_LAST_NAME': 'ADMIN_LAST_NAME',
+                # GPS51 credentials
+                'GPS51_USERNAME': 'GPS51_USERNAME',
+                'GPS51_PASSWORD': 'GPS51_PASSWORD',
             }
             
             # Set environment variables from secrets (only if not already set)

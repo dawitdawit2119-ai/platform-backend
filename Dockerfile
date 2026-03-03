@@ -28,11 +28,13 @@ WORKDIR ${LAMBDA_TASK_ROOT}
 # Copy requirements file
 COPY requirements.txt .
 
-# Install dependencies
-RUN pip install --no-cache-dir -r requirements.txt
+# Install dependencies and bootstrap OpenTelemetry auto-instrumentation
+RUN pip install --no-cache-dir -r requirements.txt && \
+    opentelemetry-bootstrap -a install
 
 # Copy application code
 COPY . .
 
-# Set the Lambda handler
-CMD ["src.main.handler"]
+# Use OpenTelemetry auto-instrumentation for Lambda
+ENTRYPOINT ["opentelemetry-instrument"]
+CMD ["python", "-m", "awslambdaric", "src.main.handler"]

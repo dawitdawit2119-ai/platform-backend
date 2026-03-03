@@ -7,6 +7,7 @@ import asyncio
 import base64
 from contextlib import asynccontextmanager
 import json
+import os
 from pathlib import Path
 from typing import Any, Dict
 from fastapi import FastAPI, HTTPException, Depends, Request, Response
@@ -41,6 +42,7 @@ from src.middlewares.security_headers import SecurityHeadersMiddleware
 from src.services.on_start import register_admin
 from src.services.payment import PaymentService
 from src.services.payment_fulfillment_service import PaymentFulfillmentService
+from src.otel_setup import init_tracer_provider, instrument_fastapi_app
 
 
 
@@ -50,67 +52,71 @@ async def lifespan(app: FastAPI):
     Run database migrations during application startup.
     Note: For asynchronous engines, you need specific async handling in env.py.
     """    
-    run_migrations()
+    # Skip migrations on Lambda cold start to avoid connection exhaustion
+    # Migrations should be run manually via script or separate migration Lambda
+    # Only run migrations in non-Lambda environments (local dev, ECS, etc.)
+    if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
+        run_migrations()
+    else:
+        import logging
+        logger = logging.getLogger(__name__)
+        logger.info("Skipping migrations on Lambda cold start (run manually via scripts/run-migrations-dev.sh)")
+    
+    # Register admin user
     db = SessionLocal()
     try:
         register_admin(db)
     finally:
         db.close()
 
-        # Start background processor
-    sqs_client = SQSClient()
-    await sqs_client.connect()
-    
-    # async def message_handler(message: SQSMessageConsume) -> Dict[str, Any]:
-    #     """Your message processing logic"""
-    #     print(f"Processing message: {message}")
-    #     # Your business logic here
-    #     return {"status": "processed", "message": message}
+    # SQS consumer: only run when NOT in Lambda (rest-backend uses job-handler Lambda for SQS)
+    _processor = None
+    consumer_task = None
+    sqs_client = None
+    if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
+        sqs_client = SQSClient()
+        await sqs_client.connect()
 
-    async def message_handler(message: str) -> Dict[str, Any]:
-        """Changed signature - now accepts SQSMessageConsume"""
-        # Access structured message properties
+        async def message_handler(message: str) -> Dict[str, Any]:
+            """Changed signature - now accepts SQSMessageConsume"""
+            sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
+            payment_service: PaymentService = PaymentService()
+            fulfillment_service = PaymentFulfillmentService()
+            payment = payment_service.update_payment_status(request=sqs_message)
+            if payment:
+                fulfillment_service.start_ship_items(payment)
+            return {
+                "success": True,
+                "message_id": str(sqs_message.payload.shipment_id),
+                "should_delete": True
+            }
 
-        sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
-        
-        payment_service: PaymentService = PaymentService()
-        fulfillment_service = PaymentFulfillmentService()
+        _processor = SQSProcessor(sqs_client, message_handler)
+        consumer_task = asyncio.create_task(_processor.start_consuming())
 
-        payment = payment_service.update_payment_status(request=sqs_message)
-        if payment:
-            fulfillment_service.start_ship_items(payment)
-        # Your processing logic here
-        return {
-            "success": True,
-            "message_id": sqs_message.payload.shipment_id,
-            "should_delete": True
-        }
-    
-    global _processor
-    _processor = SQSProcessor(sqs_client, message_handler)
-    
-    # Start consumer in background
-    consumer_task = asyncio.create_task(_processor.start_consuming())
-    
     yield
     # Code after yield runs during application shutdown (optional)
 
-    # Shutdown
-    # logger.info("Shutting down...")
-    if _processor:
+    # Shutdown SQS consumer if it was started
+    if _processor and sqs_client:
         await _processor.stop()
-    consumer_task.cancel()
-    await sqs_client.close()
+        if consumer_task:
+            consumer_task.cancel()
+        await sqs_client.close()
+
+otel_tracer_provider = init_tracer_provider()
 
 app = FastAPI(
     title="Platform Backend API",
     description="Platform Backend API",
     version="1.0.0",
-    # lifespan=lifespan,
+    lifespan=lifespan,  # Enable migrations on startup
     docs_url=None,
     redoc_url=None,
     openapi_url=None
 )
+
+instrument_fastapi_app(app)
 
 
 # Get current working directory
@@ -119,6 +125,7 @@ BASE_DIR = Path(__file__).resolve().parent
 # Mount the static directory to serve static files
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 
+@app.get("/pay/")
 @app.get("/pay/index.html")
 async def serve_payment_bridge():
     """Serve the payment bridge HTML file"""
@@ -134,10 +141,19 @@ async def serve_payment_bridge():
 
 # Lambda handler
 # Initialize Mangum globally
-handler = (
-    Mangum(app)
-    if settings.env == Environment.LOCAL
-    else Mangum(app, binary_support=True)
+# Mangum 0.21.0 handles binary content by default (everything not in text_mime_types)
+# Configure text MIME types explicitly to ensure binary support for other types
+handler = Mangum(
+    app,
+    text_mime_types=[
+        "text/plain",
+        "text/html",
+        "text/css",
+        "text/javascript",
+        "application/json",
+        "application/xml",
+        "application/x-www-form-urlencoded",
+    ]
 )
 
 # ============================================================================
