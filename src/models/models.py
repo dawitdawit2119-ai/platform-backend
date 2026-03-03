@@ -5,7 +5,7 @@ from typing import Any, Optional
 from sqlalchemy import DOUBLE_PRECISION, JSON, UUID, Numeric, String
 from src.api.schemas.payment import ManualPaymenConfirmationtDetails
 from src.core.db.session import Base
-from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint,BigInteger
+from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint, BigInteger, Identity
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.dialects.postgresql import JSONB
@@ -29,7 +29,9 @@ from src.api.schemas.location_log import LatLng
 from src.models.types import PydanticJSONB
 
 class AuditMixin:
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    __abstract__ = True
+
+    id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     deleted: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
@@ -44,10 +46,10 @@ class AuditMixin:
 class TenantMixin:
     @declared_attr
     def organization_id(cls) -> Mapped[int]:
-        return mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
+        return mapped_column(BigInteger, ForeignKey("organization.id"), nullable=False)
 
     @declared_attr
-    def organization(cls):
+    def organization(cls) -> Mapped["Organization"]:
         # Explicitly specify the foreign key to avoid ambiguity when multiple FKs to Organization exist
         return relationship("Organization", foreign_keys=[cls.organization_id])
 
@@ -63,7 +65,7 @@ class Organization(Base, AuditMixin):
     email: Mapped[Optional[str]] = mapped_column(String(255))
     phone: Mapped[Optional[str]] = mapped_column(String(50))
 
-    documents = relationship("Document", back_populates="organization")
+    documents: Mapped[list["Document"]] = relationship("Document", back_populates="organization")
 
 class User(Base, AuditMixin):
     __tablename__ = "user"
@@ -85,37 +87,37 @@ class User(Base, AuditMixin):
     )
 
     organization_id: Mapped[int | None] = mapped_column(
-        Integer,
+        BigInteger,
         ForeignKey("organization.id"),
         nullable=True,
     )
 
-    organization = relationship("Organization")
+    organization: Mapped[Optional["Organization"]] = relationship("Organization")
 
     # Relationships
-    backoffice = relationship("BackOffice", back_populates="user", uselist=False)
-    transporter_user = relationship("TransporterUser", back_populates="user", uselist=False)
-    shipper_user = relationship("ShipperUser", back_populates="user", uselist=False)
+    backoffice: Mapped[Optional["BackOffice"]] = relationship("BackOffice", back_populates="user", uselist=False)
+    transporter_user: Mapped[Optional["TransporterUser"]] = relationship("TransporterUser", back_populates="user", uselist=False)
+    shipper_user: Mapped[Optional["ShipperUser"]] = relationship("ShipperUser", back_populates="user", uselist=False)
 
 class BackOffice(Base):
     __tablename__ = "backoffice_user"
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), primary_key=True)
-    user = relationship("User", back_populates="backoffice")
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("user.id"), primary_key=True)
+    user: Mapped["User"] = relationship("User", back_populates="backoffice")
 
 class TransporterUser(Base):
     __tablename__ = "transporter_user"
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), primary_key=True)
-    user = relationship("User", back_populates="transporter_user")
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("user.id"), primary_key=True)
+    user: Mapped["User"] = relationship("User", back_populates="transporter_user")
 
 class ShipperUser(Base):
     __tablename__ = "shipper_user"
-    user_id: Mapped[int] = mapped_column(Integer, ForeignKey("user.id"), primary_key=True)
-    user = relationship("User", back_populates="shipper_user")
+    user_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("user.id"), primary_key=True)
+    user: Mapped["User"] = relationship("User", back_populates="shipper_user")
 
 class Ship(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship"
     tracking_number: Mapped[str] = mapped_column(String(32),nullable=False,unique=True)
-    shipper_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
+    shipper_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("organization.id"), nullable=False)
     origin: Mapped[LocationEnum] = mapped_column(
         SAEnum(LocationEnum, native_enum=False, length=100),
         nullable=False,
@@ -132,33 +134,26 @@ class Ship(Base, AuditMixin, TenantMixin):
     shipment_details: Mapped[dict] = mapped_column(JSONB, nullable=False)
 
     status: Mapped[ShipStatusEnum] = mapped_column(
-        SAEnum(ShipStatusEnum, native_enum=False, length=50),
+        SAEnum(ShipStatusEnum, native_enum=False, length=100),
         nullable=False,
         default=ShipStatusEnum.CREATED,
     )
-    shipper = relationship("Organization", foreign_keys=[shipper_id])
-    ship_items = relationship("ShipItem", back_populates="ship")
-    ship_documents = relationship("ShipDocument", back_populates="ship")
-    containers = relationship("Container", back_populates="ship")
-    ship_item_documents = relationship("ShipItemDocument",back_populates="ship")
-    payment_ships = relationship("PaymentShip", back_populates="ship")
+    shipper: Mapped["Organization"] = relationship("Organization", foreign_keys=[shipper_id])
+    ship_items: Mapped[list["ShipItem"]] = relationship("ShipItem", back_populates="ship")
+    ship_documents: Mapped[list["ShipDocument"]] = relationship("ShipDocument", back_populates="ship")
+    containers: Mapped[list["Container"]] = relationship("Container", back_populates="ship")
+    ship_item_documents: Mapped[list["ShipItemDocument"]] = relationship("ShipItemDocument",back_populates="ship")
+    payment_ships: Mapped[list["PaymentShip"]] = relationship("PaymentShip", back_populates="ship")
 
 
 
 class ShipItem(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item"
-    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
-    truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"))
-    driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"))
-    transporter_id: Mapped[int] = mapped_column(Integer, ForeignKey("organization.id"), nullable=False)
-    ship = relationship("Ship", back_populates="ship_items")
-    truck = relationship("Truck")
-    driver = relationship("Driver")
-    transporter = relationship("Organization", foreign_keys=[transporter_id])
-    ship_item_documents = relationship("ShipItemDocument", back_populates="ship_item")
-    payment_id: Mapped[Optional[int]] = mapped_column(Integer,ForeignKey("payment.id"),nullable=True)
-    payment = relationship("Payment", back_populates="ship_items")
-    containers = relationship("Container",secondary="ship_item_container")
+    ship_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ship.id"), nullable=False)
+    truck_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("truck.id"))
+    driver_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("driver.id"))
+    transporter_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("organization.id"), nullable=False)
+    
     computed_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     returning_price: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
@@ -168,17 +163,27 @@ class ShipItem(Base, AuditMixin, TenantMixin):
         default=ShipItemStatusEnum.CREATED
     )
 
+    ship: Mapped["Ship"] = relationship("Ship", back_populates="ship_items")
+    truck: Mapped[Optional["Truck"]] = relationship("Truck")
+    driver: Mapped[Optional["Driver"]] = relationship("Driver")
+    transporter: Mapped["Organization"] = relationship("Organization", foreign_keys=[transporter_id])
+    ship_item_documents: Mapped[list["ShipItemDocument"]] = relationship("ShipItemDocument", back_populates="ship_item")
+    payment_id: Mapped[Optional[int]] = mapped_column(BigInteger,ForeignKey("payment.id"),nullable=True)
+    payment: Mapped[Optional["Payment"]] = relationship("Payment", back_populates="ship_items")
+    containers: Mapped[list["Container"]] = relationship("Container",secondary="ship_item_container")
+    
+
 class ShipItemContainer(Base,AuditMixin):
     __tablename__ = "ship_item_container"
 
-    ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"))
-    container_id: Mapped[int] = mapped_column(Integer, ForeignKey("container.id"), unique=True)
+    ship_item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ship_item.id"))
+    container_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("container.id"), unique=True)
 
 
 class ShipDocument(Base, AuditMixin):
     __tablename__ = "ship_document"
     ship_id: Mapped[int] = mapped_column(
-        Integer,
+        BigInteger,
         ForeignKey("ship.id"),
         nullable=False
     )
@@ -201,14 +206,14 @@ class ShipDocument(Base, AuditMixin):
         String(500),
         nullable=True
     )
-    ship = relationship("Ship", back_populates="ship_documents")
+    ship: Mapped["Ship"] = relationship("Ship", back_populates="ship_documents")
 
 
 class ShipItemDocument(Base, AuditMixin, TenantMixin):
     __tablename__ = "ship_item_document"
-    ship_item_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship_item.id"), nullable=False)
-    ship_id: Mapped[int] = mapped_column(Integer, ForeignKey("ship.id"), nullable=False)
-    container_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("container.id"), nullable=True)
+    ship_item_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ship_item.id"), nullable=False)
+    ship_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("ship.id"), nullable=False)
+    container_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("container.id"), nullable=True)
     document_type: Mapped[ShipItemDocumentTypeEnum] = mapped_column(
         SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50),
         nullable=False
@@ -223,16 +228,15 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     expired_at: Mapped[Optional[datetime]]=mapped_column(DateTime(timezone=True),nullable=True)
     rejection_reason:Mapped[Optional[str]]=mapped_column(String(500),nullable=True)
 
-    ship_item = relationship("ShipItem", back_populates="ship_item_documents")
-    ship = relationship("Ship", back_populates="ship_item_documents")
-    container = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
+    ship_item: Mapped["ShipItem"] = relationship("ShipItem", back_populates="ship_item_documents")
+    ship: Mapped["Ship"] = relationship("Ship", back_populates="ship_item_documents")
+    container: Mapped[Optional["Container"]] = relationship("Container", foreign_keys=[container_id], back_populates="ship_item_documents")
 
 
 class LocationLog(Base, AuditMixin):
     __tablename__ = "location_log"
 
-    truck_id: Mapped[int] = mapped_column(Integer, ForeignKey("truck.id"), nullable=False)
-    truck = relationship("Truck", back_populates="location_logs")
+    truck_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("truck.id"), nullable=False)
     device_id: Mapped[str] = mapped_column(String(255), nullable=False)  # GPS51 device unique id
     # ──────────────────────────────
     # Geographic location
@@ -245,12 +249,12 @@ class LocationLog(Base, AuditMixin):
     # Movement information
     # ──────────────────────────────
     speed: Mapped[Optional[float]] = mapped_column(DOUBLE_PRECISION)  # m/s reported by device
-    direction: Mapped[Optional[int]] = mapped_column(Integer)         # 0–360 heading
+    direction: Mapped[Optional[int]] = mapped_column(BigInteger)         # 0–360 heading
     is_moving: Mapped[bool] = mapped_column(Boolean, nullable=False)  # moving vs stationary
-    accuracy_radius: Mapped[Optional[int]] = mapped_column(Integer)   # meters accuracy
+    accuracy_radius: Mapped[Optional[int]] = mapped_column(BigInteger)   # meters accuracy
     parking: Mapped[Optional[bool]] = mapped_column(Boolean)          # parking state
-    park_duration: Mapped[Optional[int]] = mapped_column(Integer)     # seconds parked
-    total_distance: Mapped[Optional[int]] = mapped_column(Integer)    # meters (device total)
+    park_duration: Mapped[Optional[int]] = mapped_column(BigInteger)     # seconds parked
+    total_distance: Mapped[Optional[int]] = mapped_column(BigInteger)    # meters (device total)
 
     # ──────────────────────────────
     # Time fields
@@ -263,6 +267,8 @@ class LocationLog(Base, AuditMixin):
     # Raw provider payload
     # ──────────────────────────────
     raw_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)  # raw GPS51 payload
+
+    truck: Mapped["Truck"] = relationship("Truck", back_populates="location_logs")
 
     @property
     def coords(self) -> LatLng:
@@ -308,19 +314,21 @@ class Payment(Base, AuditMixin, TenantMixin):
     # )
     transaction_receipt: Mapped[Optional[str]] = mapped_column(String(2000))
     paid: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    ship_items = relationship("ShipItem", back_populates="payment")
-    payment_ships = relationship("PaymentShip", back_populates="payment")
+    
+    ship_items: Mapped[list["ShipItem"]] = relationship("ShipItem", back_populates="payment")
+    payment_ships: Mapped[list["PaymentShip"]] = relationship("PaymentShip", back_populates="payment")
 
 
 
 class PaymentShip(Base, AuditMixin):
     __tablename__ = "payment_ship"
-    payment_id: Mapped[int] = mapped_column(Integer,ForeignKey("payment.id"),nullable=False)
-    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"),nullable=False)
-    transporter_id: Mapped[int] = mapped_column(Integer,ForeignKey("organization.id"),nullable=False)
-    payment = relationship("Payment", back_populates="payment_ships")
-    ship = relationship("Ship", back_populates="payment_ships")
-    transporter = relationship("Organization")
+    payment_id: Mapped[int] = mapped_column(BigInteger,ForeignKey("payment.id"),nullable=False)
+    ship_id: Mapped[int] = mapped_column(BigInteger,ForeignKey("ship.id"),nullable=False)
+    transporter_id: Mapped[int] = mapped_column(BigInteger,ForeignKey("organization.id"),nullable=False)
+    
+    payment: Mapped["Payment"] = relationship("Payment", back_populates="payment_ships")
+    ship: Mapped["Ship"] = relationship("Ship", back_populates="payment_ships")
+    transporter: Mapped["Organization"] = relationship("Organization")
 
 class Truck(Base, AuditMixin, TenantMixin):
     __tablename__ = "truck"
@@ -362,15 +370,13 @@ class Truck(Base, AuditMixin, TenantMixin):
     color: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
 
     capacity_quintal: Mapped[int] = mapped_column(nullable=False)
-
     libre_key: Mapped[Optional[str]] = mapped_column(nullable=True)
-
     assigend: Mapped[Optional[str]] = mapped_column(Boolean, default=False, nullable=False)
-
-    gps_device_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("gps_device.id"))
-    gps_device = relationship("GPSDevice", foreign_keys=[gps_device_id], uselist=False)
-    documents = relationship("Document", back_populates="truck")
-    location_logs = relationship("LocationLog", back_populates="truck")
+    gps_device_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("gps_device.id"))
+    
+    gps_device: Mapped[Optional["GPSDevice"]] = relationship("GPSDevice", foreign_keys=[gps_device_id], uselist=False)
+    documents: Mapped[list["Document"]] = relationship("Document", back_populates="truck")
+    location_logs: Mapped[list["LocationLog"]] = relationship("LocationLog", back_populates="truck")
 
 
 
@@ -387,7 +393,7 @@ class Driver(Base, AuditMixin, TenantMixin):
         default=DriverStatusEnum.ACTIVE,
     )
     assigend: Mapped[Optional[str]] = mapped_column(Boolean, default=False, nullable=False)
-    documents = relationship("Document", back_populates="driver")
+    documents: Mapped[list["Document"]] = relationship("Document", back_populates="driver")
 
 
 class Container(Base, AuditMixin, TenantMixin):
@@ -415,7 +421,7 @@ class Container(Base, AuditMixin, TenantMixin):
     container_details: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     return_location_info: Mapped[Optional[dict]] = mapped_column(JSONB, nullable=True)
     # Grouping / allocation
-    sequencing_priority: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    sequencing_priority: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
     # Recommended truck
     recommended_truck_type: Mapped[TruckTypeEnum] = mapped_column(
         SAEnum(TruckTypeEnum, native_enum=False, length=50),
@@ -434,15 +440,16 @@ class Container(Base, AuditMixin, TenantMixin):
         nullable=False,
         default=ContainerStatusEnum.CREATED,
     )
-    ship_id: Mapped[int] = mapped_column(Integer,ForeignKey("ship.id"), nullable=True)
-    ship = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
-    ship_item_documents = relationship("ShipItemDocument", back_populates="container")
+    ship_id: Mapped[int] = mapped_column(BigInteger,ForeignKey("ship.id"), nullable=True)
+    
+    ship: Mapped[Optional["Ship"]] = relationship("Ship", back_populates="containers", foreign_keys=[ship_id])
+    ship_item_documents: Mapped[list["ShipItemDocument"]] = relationship("ShipItemDocument", back_populates="container")
 
 class GPSDevice(Base, AuditMixin, TenantMixin):
     __tablename__ = "gps_device"
     
     external_device_id: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
-    imei_number: Mapped[str] = mapped_column(String(50), unique=True, nullable=False, index=True)
+    imei_number: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
     device_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     device_model: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     expire_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -460,23 +467,23 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
         SAEnum(LocationEnum, native_enum=False, length=100),
         nullable=False,
     )
-    gross_weight_min: Mapped[int] = mapped_column(Integer, nullable=False)
-    gross_weight_max: Mapped[int] = mapped_column(Integer, nullable=False)
+    gross_weight_min: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    gross_weight_max: Mapped[int] = mapped_column(BigInteger, nullable=False)
     gross_weight_unit: Mapped[ContainerWeightUnitEnum] = mapped_column(
-        SAEnum(ContainerWeightUnitEnum, native_enum=False, length=50),
+        SAEnum(ContainerWeightUnitEnum, native_enum=False, length=100),
         nullable=False,
         default=ContainerWeightUnitEnum.KG,
     )
     truck_type: Mapped[TruckTypeEnum] = mapped_column(
-        SAEnum(TruckTypeEnum, native_enum=False, length=50),
+        SAEnum(TruckTypeEnum, native_enum=False, length=100),
         nullable=False,
     )
     container_size: Mapped[ContainerSizeEnum] = mapped_column(
-        SAEnum(ContainerSizeEnum, native_enum=False, length=50),
+        SAEnum(ContainerSizeEnum, native_enum=False, length=100),
         nullable=False,
     )
     axle_type: Mapped[TruckAxleTypeEnum] = mapped_column(
-        SAEnum(TruckAxleTypeEnum, native_enum=False, length=50),
+        SAEnum(TruckAxleTypeEnum, native_enum=False, length=100),
         nullable=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
@@ -484,7 +491,7 @@ class PriceQuote(Base, AuditMixin, TenantMixin):
     valid_from: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     valid_to: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     status: Mapped[PriceQuoteStatusEnum] = mapped_column(
-        SAEnum(PriceQuoteStatusEnum, native_enum=False, length=50),
+        SAEnum(PriceQuoteStatusEnum, native_enum=False, length=100),
         nullable=False,
         default=PriceQuoteStatusEnum.DRAFT,
     )
@@ -506,16 +513,16 @@ class Document(Base, AuditMixin, TenantMixin):
     )
     file_path: Mapped[str] = mapped_column(nullable=False)
     file_ext: Mapped[str] = mapped_column(nullable=False)
-    expired_at: Mapped[Optional[datetime]]=mapped_column(DateTime(timezone=True),nullable=True)
-    rejection_reason:Mapped[Optional[str]]=mapped_column(String(500),nullable=True)
+    expired_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True),nullable=True)
+    rejection_reason:Mapped[Optional[str]] = mapped_column(String(500),nullable=True)
     # Polymorphic ownership (separate from tenant organization)
-    truck_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("truck.id"), nullable=True)
-    driver_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"), nullable=True)
+    truck_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("truck.id"), nullable=True)
+    driver_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("driver.id"), nullable=True)
     # organization_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("driver.id"), nullable=True)
 
-    truck = relationship("Truck", back_populates="documents")
-    driver = relationship("Driver", back_populates="documents")
-    organization = relationship("Organization", back_populates="documents")
+    truck: Mapped[Optional["Truck"]] = relationship("Truck", back_populates="documents")
+    driver: Mapped[Optional["Driver"]] = relationship("Driver", back_populates="documents")
+    organization: Mapped[Optional["Organization"]] = relationship("Organization", back_populates="documents")
     # tenant "organization" relationship + organization_id column come from TenantMixin (mandatory)
 
 
@@ -523,7 +530,7 @@ class Document(Base, AuditMixin, TenantMixin):
 class Otp(Base, AuditMixin):
     __tablename__ = "otp"
 
-    user_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
     code: Mapped[str] = mapped_column(String(250), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
@@ -533,7 +540,7 @@ class Captcha(Base, AuditMixin):
     __tablename__ = "captcha"
 
     captcha_id: Mapped[str] = mapped_column(
-        String(100),
+        String(250),
         default=lambda: str(uuid.uuid4()),
         unique=True,
         nullable=False,
@@ -559,20 +566,22 @@ class Captcha(Base, AuditMixin):
 class AuditLog(Base, AuditMixin):
     __tablename__ = "audit_log"
 
-    user_id: Mapped[int] = mapped_column(Integer, nullable=True)
-    table_name: Mapped[str] = mapped_column(String(100), index=True)
-    record_id: Mapped[int] = mapped_column(Integer, index=True)
-    action: Mapped[str] = mapped_column(String(20))
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=True)
+    table_name: Mapped[str] = mapped_column(String(250), index=True)
+    record_id: Mapped[int] = mapped_column(BigInteger, index=True)
+    action: Mapped[str] = mapped_column(String(250))
     old_data: Mapped[dict] = mapped_column(JSON, nullable=True)
     new_data: Mapped[dict] = mapped_column(JSON, nullable=True)
     changes: Mapped[dict] = mapped_column(JSON, nullable=True)
-    organization_id: Mapped[int] = mapped_column(Integer, nullable=True)
+    organization_id: Mapped[int] = mapped_column(BigInteger, nullable=True)
 
 
 class GPSClientState(Base, AuditMixin):
     __tablename__ = "gps_client_state"
 
     token: Mapped[str] = mapped_column(String(255), nullable=True)
-    server_id: Mapped[int] = mapped_column(Integer, nullable=True)
+    server_id: Mapped[int] = mapped_column(BigInteger, nullable=True)
     token_expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
     last_query_time: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
+
+    

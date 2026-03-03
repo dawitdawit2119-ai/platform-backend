@@ -24,6 +24,7 @@ ENV/
 # Environment / Secrets
 # =========================
 .env.*
+*.env
 !.env.example
 *.key
 *.pem

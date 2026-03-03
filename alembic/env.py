@@ -1,16 +1,33 @@
 from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
-import os
-from dotenv import load_dotenv
 from src.core.settings.settings import settings
-
-# Load .env
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-load_dotenv(os.path.join(BASE_DIR, ".env"))
-
 from src.core.db.session import Base
 from src.models import models  # noqa
+
+
+def include_object(object, name, type_, reflected, compare_to):
+    """Exclude ALL PostGIS system tables/views + only allow tables from your models."""
+    if type_ == "table":
+        # Complete list of PostGIS tables that should NEVER be touched by Alembic
+        postgis_system_tables = {
+            "spatial_ref_sys",
+            "geography_columns",
+            "geometry_columns",
+            "raster_columns",
+            "raster_overviews",
+            "topology",           # ← Added (commonly missed)
+            "layer",              # ← Added (commonly missed)
+        }
+        if name in postgis_system_tables:
+            return False
+
+        # Only migrate tables defined in src.models ===
+        return name in target_metadata.tables
+
+    # Allow indexes, constraints, sequences, etc. that belong to your models
+    return True
+
 
 config = context.config
 
@@ -22,11 +39,6 @@ target_metadata = Base.metadata
 
 
 def get_database_url() -> str:
-    # user = os.environ["DB_USERNAME"]
-    # password = os.environ.get("DB_PASSWORD", "")
-    # host = os.environ["DB_HOST"]
-    # port = os.environ["DB_PORT"]
-    # db = os.environ["DB_NAME"]
 
     if settings.db_password:
         return f"postgresql+psycopg2://{settings.db_username}:{settings.db_password}@{settings.db_host}:{settings.db_port}/{settings.db_name}"
@@ -39,6 +51,7 @@ def run_migrations_offline():
         url=get_database_url(),
         target_metadata=target_metadata,
         literal_binds=True,
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -59,6 +72,7 @@ def run_migrations_online():
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            include_object=include_object,
         )
 
         with context.begin_transaction():

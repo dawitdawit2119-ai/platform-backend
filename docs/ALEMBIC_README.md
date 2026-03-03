@@ -172,3 +172,16 @@ To revert to a previous migration:
    - Clear the `alembic/versions/` folder.
    - Delete tables created by Alembic (like `alembic_version`).
    - Restart the process from **Step 3**.
+
+
+   Replace 
+
+   sa\.Enum\s*\(([\s\S]*?)\)
+
+   By "sa.String(length=50)"
+
+
+
+   Exclude:
+
+   
