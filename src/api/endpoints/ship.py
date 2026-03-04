@@ -124,6 +124,7 @@ def generate_commission_payments_for_ship(
         payment = payment_repo.create({
             "total": total,
             "vat": vat,
+            "manual_payment_details": {},
         })
 
         for item in items:
