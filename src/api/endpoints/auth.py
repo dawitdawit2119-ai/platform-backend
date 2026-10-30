@@ -3,12 +3,12 @@ from datetime import UTC, datetime, timedelta
 from typing import Optional
 
 from captcha.image import ImageCaptcha
-from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Form, HTTPException, Query, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Body, Cookie, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
+from src.api.schemas.auth import LoginRequest, RefreshTokenBody, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.api.schemas.captcha import CaptchaData
 from src.core.app_logging import logger
 from src.core.db.session import get_db
@@ -234,14 +234,23 @@ def logout(
 @router.post(
     "/refresh",
     summary="Refresh access token",
-    description="Uses the refresh_token cookie to issue a new access_token and a rotated refresh_token",
+    description=(
+        "Uses the refresh_token cookie (browsers) or a JSON body {\"refresh_token\": ...} "
+        "(native apps without cookies) to issue a new access_token and a rotated refresh_token"
+    ),
 )
 def refresh_token_endpoint(
     request: Request,
     response: Response,
     refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE),
+    payload: Optional[RefreshTokenBody] = Body(None),
     db: Session = Depends(get_db),
 ):
+    # Native (Capacitor) clients can't rely on cookies; they send the token in the body
+    from_body = not refresh_token and payload is not None and bool(payload.refresh_token)
+    if from_body:
+        refresh_token = payload.refresh_token
+
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -257,7 +266,8 @@ def refresh_token_endpoint(
     db.commit()
 
     set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
-    body = _token_response(user, tokens.access_token, None)
+    # Only hand the rotated refresh token back in the body to clients that sent it that way
+    body = _token_response(user, tokens.access_token, tokens.refresh_token if from_body else None)
     body["message"] = "Token refreshed successfully"
     return body
 

@@ -126,3 +126,8 @@ class UserMeResponse(BaseModel):
         if self.first_name and self.last_name:
             return f"{self.first_name} {self.last_name}".strip()
         return self.first_name or self.last_name
+
+
+class RefreshTokenBody(BaseModel):
+    """Body for /auth/refresh from native clients that can't use the refresh cookie."""
+    refresh_token: Optional[str] = None
