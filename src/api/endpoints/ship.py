@@ -52,6 +52,7 @@ from src.validation.payment import validate_manual_confirmation
 from src.validation.public_tracking import validate_tracking_number, validate_tracking_ship_status
 from src.services.payment_fulfillment_service import PaymentFulfillmentService, build_payment_paid_email_messages
 from src.core.db.unit_of_work import unit_of_work
+from src.domain.ship_status import ACTIVE_SHIP_STATUSES
 from src.services.finance_hooks import record_quote_acceptance
 from src.services.load_matching_service import cancel_open_offers_for_ship
 from src.services.pricing_rules import get_commission_rate, get_vat_rate
@@ -940,7 +941,8 @@ def list_accepted_ship_items(
     ship_item_repo: ShipItemRepository = Depends(get_ship_item)
 ):
     ship: Ship = ship_repo.get(ship_id)
-    if not ship.status == ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+    # Accepted items stay visible for the rest of the shipment's life (allocated, in transit, completed)
+    if ship.status not in (*ACTIVE_SHIP_STATUSES, ShipStatusEnum.COMPLETED):
         return []
     ship_item_list: List[ShipItem] = ship_item_repo.get_by_ship_id(ship_id=ship_id)
     return ship_item_list
