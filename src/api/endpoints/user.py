@@ -10,6 +10,8 @@ from src.core.security.dependencies import admin_or_cs #FIXME
 
 from src.api.schemas.user import UserPaginatedResponse, UserProfileBase, UserRegisterBase, UserRegisterResponse
 from src.domain.enums.user import UserStatusEnum, UserTypeEnum
+from src.domain.enums.organization import OrganizationTypeEnum
+from src.core.exceptions import CustomHTTPException
 from src.email.service import EmailTemplateService
 from src.models.models import BackOffice, ShipperUser, TransporterUser, User
 from src.repositories.dependencies import get_repository, get_user_aware_repository
@@ -20,6 +22,8 @@ from src.repositories.shipper_repository import ShipperUserRepository
 from src.repositories.transporter_repository import TransporterUserRepository
 
 router = APIRouter(dependencies=[Depends(admin_or_cs)])
+
+ORG_REQUIRED_USER_TYPES = [UserTypeEnum.SHIPPER, UserTypeEnum.TRANSPORTER, UserTypeEnum.CLEARING_AGENT]
 
 
 get_user_repo = get_user_aware_repository(repo_cls=UserRepository)
@@ -45,17 +49,28 @@ def register_user(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Username or email already registered"
         )
-    if(req.user_type in [UserTypeEnum.SHIPPER, UserTypeEnum.TRANSPORTER] and req.organization_id == None):
+    if(req.user_type in ORG_REQUIRED_USER_TYPES and req.organization_id == None):
         raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Organization data missed"
             )
-    
+
     org = repo_org.get(id=req.organization_id) if req.organization_id != None else None
     if req.organization_id != None and not org:
         raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Organization not found"
+            )
+
+    # Clearing agent users must belong to a clearing agent organization, and only to one
+    if org is not None:
+        is_agent_org = org.type == OrganizationTypeEnum.CLEARING_AGENT
+        if (req.user_type == UserTypeEnum.CLEARING_AGENT) != is_agent_org:
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                "Clearing agent users must be linked to a clearing agent organization "
+                "(and clearing agent organizations can only have clearing agent users)",
+                code="ORGANIZATION_TYPE_MISMATCH",
             )
 
     # Create base User
@@ -87,6 +102,9 @@ def register_user(
     elif req.user_type == UserTypeEnum.SHIPPER:
         profile = UserProfileBase(user_id=new_user.id)
         shipper_user_repo.create(profile.model_dump())
+    elif req.user_type == UserTypeEnum.CLEARING_AGENT:
+        # No profile table: a clearing agent is identified by user_type + its clearing agent organization
+        pass
     else:
         profile = UserProfileBase(user_id=new_user.id)
         backoffice_user_repo.create(profile.model_dump())

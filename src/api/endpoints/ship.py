@@ -1,6 +1,6 @@
 from collections import defaultdict
 from decimal import Decimal
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Request, status
 from typing import List, Optional
 from sqlalchemy import UUID
 import uuid
@@ -50,7 +50,12 @@ from src.api.endpoints import ship_document
 from src.services.document import DocumentService
 from src.validation.payment import validate_manual_confirmation
 from src.validation.public_tracking import validate_tracking_number, validate_tracking_ship_status
-from src.services.payment_fulfillment_service import PaymentFulfillmentService
+from src.services.payment_fulfillment_service import PaymentFulfillmentService, build_payment_paid_email_messages
+from src.core.db.unit_of_work import unit_of_work
+from src.services.finance_hooks import record_quote_acceptance
+from src.services.load_matching_service import cancel_open_offers_for_ship
+from src.services.pricing_rules import get_commission_rate, get_vat_rate
+from src.notifications.hooks import on_ship_status_changed
 from src.aws_sqs_client.dependencies import get_sqs_client
 from src.aws_sqs_client.sqs_client import SQSClient
 
@@ -73,7 +78,7 @@ get_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_user_aware_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item = get_tenant_aware_repository(ShipItemRepository)
 get_user_aware_ship_itm_container_repo = get_user_aware_repository(ShipItemContainerRepository)
-fulfillment_service = PaymentFulfillmentService()
+get_user_aware_payment_repo = get_user_aware_repository(PaymentRepository)
 
 
 transporter_router = APIRouter(dependencies=[Depends(transporter_only)])
@@ -83,14 +88,17 @@ get_location_log_repo = get_repository(LocationLogRepository)
 
 # restricted statuses where update/delete is not allowed
 RESTRICTED_STATUSES = [
+    ShipStatusEnum.PRICE_REQUESTED,
+    ShipStatusEnum.ACCEPTED_BY_SHIPPER,
+    ShipStatusEnum.ALLOCATED,
+    ShipStatusEnum.READY_FOR_PICKUP,
     ShipStatusEnum.IN_TRANSIT,
     ShipStatusEnum.DELIVERED,
     ShipStatusEnum.COMPLETED,
-    ShipStatusEnum.PRICE_REQUESTED,
 ]
 
-COMMISSION_RATE = Decimal("0.03")
-VAT_RATE = Decimal("0.15")
+COMMISSION_RATE = get_commission_rate()  # PRICING_COMMISSION_RATE, default 3%
+VAT_RATE = get_vat_rate()                # PRICING_VAT_RATE, default 15%
 
 def generate_commission_payments_for_ship(
     ship_id: int,
@@ -318,10 +326,15 @@ def delete_ship(
             f"Cannot delete ship with status {ship.status.value}",
             code="SHIP_RESTRICTED_STATUS"
         )
-    # Free associated containers by setting ship_id to None
-    for container in ship.containers:
-        container_repo.update(container.id, {"ship_id": None})
-    repo.soft_delete(id)
+    # Free associated containers (unlink + reset status so they can be reused), atomically
+    with unit_of_work(repo, container_repo):
+        for container in ship.containers:
+            container_repo.update(
+                container.id,
+                {"ship_id": None, "status": ContainerStatusEnum.CREATED},
+            )
+        cancel_open_offers_for_ship(repo.db, id, commit=False)
+        repo.soft_delete(id)
     return
 
 @router.post("/{ship_id}/containers", response_model=GenericCUDResponse)
@@ -631,22 +644,21 @@ async def confirm_ship_price(
             code="CONTAINERS_NOT_PRICED",
         )
 
-    # 6.a NEW (side-effect only): update containers via repo
-    for container in ship_containers:
-        container_repo.update(
-            container.id,
-            {"status": ContainerStatusEnum.PRICED},
-        )
-
-    # 6.b Existing logic
-    ship_repo.update(ship_id, {"status": ShipStatusEnum.PRICED})
-
-
     # count containers
     container_count = len(ship_containers)
 
-    await sqs_client.publish_message(
-        message_body={
+    # 6. Update containers + ship in one transaction
+    with unit_of_work(ship_repo, ship_item_repo, container_repo):
+        for container in ship_containers:
+            container_repo.update(
+                container.id,
+                {"status": ContainerStatusEnum.PRICED},
+            )
+        ship_repo.update(ship_id, {"status": ShipStatusEnum.PRICED})
+        # Pricing is settled; any still-open automatic offers are void
+        cancel_open_offers_for_ship(ship_repo.db, ship_id, commit=False)
+
+        email_message = {
             "job_type": "send_price_confirmed_email",
             "payload": {
                 "to_email": ship.shipper.email,
@@ -660,7 +672,9 @@ async def confirm_ship_price(
                 "status": ShipStatusEnum.PRICED.value,
             },
         }
-    )
+
+    # Publish only after a successful commit
+    await sqs_client.publish_message(message_body=email_message)
 
     return GenericCUDResponse(
         status=True,
@@ -700,7 +714,7 @@ async def request_ship_price(
     if not is_valid:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
-            "Bill of Lading and Packing List must be uploaded before requesting price.",
+            "Bill of Lading and Packing List must be uploaded and approved by customer support before requesting price.",
             code="MISSING_SHIP_DOCUMENTS",
         )
 
@@ -723,24 +737,24 @@ async def request_ship_price(
             code="NO_CONTAINERS_FOUND",
         )
 
-    # 3. Update containers ONE BY ONE
-    for container in ship_containers:
-        container_repo.update(
-            container.id,
-            {"status": ContainerStatusEnum.PRICE_REQUESTED},
-        )
-
-    # 4. Update ship status
-    ship_repo.update(
-        ship_id,
-        {"status": ShipStatusEnum.PRICE_REQUESTED},
-    )
-
     # count containers
     container_count = len(ship_containers)
 
-    await sqs_client.publish_message(
-        message_body={
+    with unit_of_work(ship_repo, container_repo, ship_document_repo):
+        # 3. Update containers
+        for container in ship_containers:
+            container_repo.update(
+                container.id,
+                {"status": ContainerStatusEnum.PRICE_REQUESTED},
+            )
+
+        # 4. Update ship status
+        ship_repo.update(
+            ship_id,
+            {"status": ShipStatusEnum.PRICE_REQUESTED},
+        )
+
+        email_message = {
             "job_type": "send_price_requested_email",
             "payload": {
                 "to_email": ship.shipper.email,
@@ -753,7 +767,9 @@ async def request_ship_price(
                 "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
             },
         }
-    )
+
+    # Publish only after a successful commit
+    await sqs_client.publish_message(message_body=email_message)
 
     return GenericCUDResponse(
         status=True,
@@ -765,6 +781,7 @@ async def request_ship_price(
 @router.post("/ship/{ship_id}/accept-ship", response_model=GenericCUDResponse)
 async def accept_ship(
     ship_id: int,
+    request: Request,
     payload: AssignShipItemsRequest,
     ship_repo: ShipRepository = Depends(get_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item),
@@ -773,6 +790,7 @@ async def accept_ship(
     payment_repo:PaymentRepository = Depends(get_payment_repo),
     payment_ship_repo:PaymentShipRepository = Depends(get_payment_ship_repo),
     sqs_client: SQSClient = Depends(get_sqs_client),
+    current_user: dict = Depends(get_current_user),
 ):
 
     # 1. Fetch ship
@@ -798,8 +816,15 @@ async def accept_ship(
         )
 
     # 4. Validate selected ship items
-    selected_ids = set(payload.ship_item_ids)
-    invalid_ids = set(payload.ship_item_ids) - current_item_ids
+    selected_ids = set(payload.ship_item_ids or [])
+    if not selected_ids:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "At least one ship item must be selected.",
+            code="NO_SHIP_ITEMS_SELECTED",
+        )
+
+    invalid_ids = selected_ids - current_item_ids
     if invalid_ids:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
@@ -808,60 +833,83 @@ async def accept_ship(
         )
 
     # 5. Identify non-selected ship items
-    non_selected_ids = current_item_ids - set(payload.ship_item_ids)
-    non_selected_items = ship_item_repo.get_by_ids(non_selected_ids)
+    non_selected_ids = current_item_ids - selected_ids
 
-    # 6. Process non-selected items
-    for item in non_selected_items:
-        # 6.1 Unlink containers
-        for container in item.containers:
-            container_repo.update(container.id, {"ship_id": None})
-
-            # 6.2 Delete association rows in ship_item_container
-            sic_id = ship_item_container_repo.get_id(item.id, container.id)
-            if sic_id:
-                ship_item_container_repo.hard_delete(sic_id)
-
-        # 6.3 Hard delete ship item
-        ship_item_repo.hard_delete(item.id)
-
-
-    # change status of selected items
-    selected_items = ship_item_repo.get_by_ids(selected_ids)
-    for item in selected_items:
-        ship_item_repo.update(
-            item.id,
-            {"status": ShipItemStatusEnum.ACCEPTED_BY_SHIPPER}
+    # All DB writes below commit once, or roll back together
+    with unit_of_work(
+        ship_repo, ship_item_repo, ship_item_container_repo,
+        container_repo, payment_repo, payment_ship_repo,
+    ):
+        # Auditable click-accept of the quote (also activates chosen insurance);
+        # 409 QUOTE_CHANGED if the quote changed after the shipper downloaded it
+        record_quote_acceptance(
+            ship_repo.db, ship_id, int(current_user["sub"]), selected_ids,
+            ip_address=request.client.host if request.client else None,
+            user_agent=request.headers.get("user-agent"),
+            expected_document_hash=getattr(payload, "quote_hash", None),
         )
-    # 7. Update ship status
-    ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
+        cancel_open_offers_for_ship(ship_repo.db, ship_id, commit=False)
 
-    # 8. Generate commission payments for transporters
-    generated_payments   = generate_commission_payments_for_ship(ship_id, ship_item_repo, payment_repo,payment_ship_repo)
+        non_selected_items = ship_item_repo.get_by_ids(non_selected_ids)
 
+        # 6. Process non-selected items
+        for item in non_selected_items:
+            for container in list(item.containers):
+                # 6.1 Unlink container and reset it so the shipper can reuse it
+                container_repo.update(
+                    container.id,
+                    {"ship_id": None, "status": ContainerStatusEnum.CREATED},
+                )
 
-    # Notify shipper
-    await sqs_client.publish_message(
-        message_body={
-            "job_type": "send_ship_accepted_email",
-            "payload": {
-                "to_email": ship.shipper.email,
-                "shipper_name": ship.shipper.name,
-                "tracking_number": ship.tracking_number,
-                "ship_item_count": len(current_ship_items),
-                "origin": ship.origin.value,
-                "destination": ship.destination.value,
-                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
-                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
-                "status": ShipStatusEnum.ACCEPTED_BY_SHIPPER.value,
-            },
-        }
-    )
+                # 6.2 Delete association rows in ship_item_container
+                sic_id = ship_item_container_repo.get_id(item.id, container.id)
+                if sic_id:
+                    ship_item_container_repo.hard_delete(sic_id)
 
-    # Notify transporters (one email per transporter)
-    for data in generated_payments:
-        await sqs_client.publish_message(
-            message_body={
+            # 6.3 Hard delete ship item
+            ship_item_repo.hard_delete(item.id)
+
+        # change status of selected items and their containers
+        selected_items = ship_item_repo.get_by_ids(selected_ids)
+        for item in selected_items:
+            ship_item_repo.update(
+                item.id,
+                {"status": ShipItemStatusEnum.ACCEPTED_BY_SHIPPER}
+            )
+            for container in item.containers:
+                container_repo.update(
+                    container.id,
+                    {"status": ContainerStatusEnum.ACCEPTED_BY_SHIPPER},
+                )
+
+        # 7. Update ship status
+        ship_repo.update(ship_id, {"status": ShipStatusEnum.ACCEPTED_BY_SHIPPER})
+
+        # 8. Generate commission payments for transporters
+        generated_payments = generate_commission_payments_for_ship(
+            ship_id, ship_item_repo, payment_repo, payment_ship_repo
+        ) or []
+
+        # Build email payloads while the session is still open
+        email_messages = [
+            {
+                "job_type": "send_ship_accepted_email",
+                "payload": {
+                    "to_email": ship.shipper.email,
+                    "shipper_name": ship.shipper.name,
+                    "tracking_number": ship.tracking_number,
+                    "ship_item_count": len(selected_ids),
+                    "origin": ship.origin.value,
+                    "destination": ship.destination.value,
+                    "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
+                    "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
+                    "status": ShipStatusEnum.ACCEPTED_BY_SHIPPER.value,
+                },
+            }
+        ]
+        # One commission email per transporter
+        for data in generated_payments:
+            email_messages.append({
                 "job_type": "send_commission_email",
                 "payload": {
                     "to_email": data["transporter"].email,
@@ -872,8 +920,12 @@ async def accept_ship(
                     "vat": f"{data['vat']:.2f}",
                     "total": f"{data['total']:.2f}",
                 },
-            }
-        )
+            })
+
+    # Notify shipper and transporters only after a successful commit
+    for message in email_messages:
+        await sqs_client.publish_message(message_body=message)
+    await on_ship_status_changed(ship_id, ShipStatusEnum.PRICED, ShipStatusEnum.ACCEPTED_BY_SHIPPER, sqs_client=sqs_client)
 
     return GenericCUDResponse(
         status=True,
@@ -1188,46 +1240,39 @@ async def list_payments_cs(
 @cs_router.patch("/payments/confirm/{id}")
 async def confirm_manual_payment_by_cs(
     id: int,
-    repo: PaymentRepository = Depends(get_user_aware_repository(PaymentRepository)),
+    repo: PaymentRepository = Depends(get_user_aware_payment_repo),
+    ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
+    ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
     sqs_client = Depends(get_sqs_client)
 
 ):
     payment: Payment = repo.get(id=id)
+    if payment.paid:
+        raise CustomHTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Payment {id} is already paid",
+            code="PAYMENT_ALREADY_PAID",
+        )
     validate_manual_confirmation(payment=payment)
-    repo.mark_as_paid(id=payment.id)
-    fulfillment_service.start_ship_items(payment)
-    # Transporter paid email
-    await sqs_client.publish_message(
-        message_body={
-            "job_type": "send_commission_paid_email",
-            "payload": {
-                "to_email": payment.ship_items[0].transporter.email,
-                "transporter_name": payment.ship_items[0].transporter.name,
-                "ship_tracking_number": payment.ship_items[0].ship.tracking_number,
-                "ship_item_count": len(payment.ship_items),
-                "commission": f"{payment.total - payment.vat:.2f}",
-                "vat": f"{payment.vat:.2f}",
-                "total": f"{payment.total:.2f}",
-            },
-        }
-    )
+    if not payment.ship_items:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Payment {id} has no ship items",
+            code="PAYMENT_HAS_NO_SHIP_ITEMS",
+        )
 
-    # Shipper transporter moving email
-    ship = payment.ship_items[0].ship
-    transporter = payment.ship_items[0].transporter
-    await sqs_client.publish_message(
-        message_body={
-            "job_type": "send_transporter_moving_email",
-            "payload": {
-                "to_email": ship.shipper.email,
-                "shipper_name": ship.shipper.name,
-                "transporter_name": transporter.name,
-                "ship_tracking_number": ship.tracking_number,
-                "ship_item_count": len(payment.ship_items),
-                "origin": ship.origin.value,
-                "destination": ship.destination.value,
-                "pickup_date": ship.pickup_date.strftime("%Y-%m-%d"),
-                "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
-            },
-        }
-    )
+    # Mark paid + start ship items + sync ship status in one transaction
+    with unit_of_work(repo, ship_repo, ship_item_repo):
+        fulfillment_service = PaymentFulfillmentService(repo, ship_item_repo, ship_repo)
+        if not fulfillment_service.fulfill(payment):
+            # Lost a race with another confirmation (row is locked, re-checked)
+            raise CustomHTTPException(
+                status.HTTP_409_CONFLICT,
+                f"Payment {id} is already paid",
+                code="PAYMENT_ALREADY_PAID",
+            )
+        email_messages = build_payment_paid_email_messages(payment)
+
+    # Transporter paid email + shipper transporter-moving email, after commit
+    for message in email_messages:
+        await sqs_client.publish_message(message_body=message)

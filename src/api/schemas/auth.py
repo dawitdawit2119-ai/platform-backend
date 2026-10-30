@@ -74,13 +74,16 @@ class ResetPasswordRequest(BaseModel):
 
 
 class ResetPasswordWithCode(BaseModel):
+    # The code is bound to this account; required so codes can't be guessed across all users.
+    email: EmailStr
     code: str = Field(..., min_length=6, max_length=10)
     new_password: str = Field(..., min_length=8, max_length=128)
 
     @field_validator("code")
     @classmethod
     def code_not_blank(cls, v: str) -> str:
-        if not v.strip():
+        v = v.strip()
+        if not v:
             raise ValueError("Reset code cannot be empty")
         return v
 

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>{{ content.title }}</title>
+<link rel="stylesheet" href="{{ styles_path }}">
+<style>
+  .muted { color: #666; font-size: 10px; }
+  .section { margin-bottom: 16px; }
+  .two-col { display: flex; justify-content: space-between; }
+  .two-col > div { width: 48%; }
+  .hash { font-family: monospace; font-size: 9px; word-break: break-all; }
+  .terms li { margin-bottom: 4px; }
+  h2 { font-size: 15px; margin: 12px 0 6px; }
+  h3 { font-size: 13px; margin: 10px 0 4px; }
+</style>
+</head>
+<body>
+<header>
+    <div class="header-left">
+        <img src="{{ logo_path }}" class="logo" alt="Company Logo">
+    </div>
+    <div class="header-center">
+        <h1>{{ content.title }}</h1>
+    </div>
+    <div class="header-right company-info">
+        <strong>Wetruck Techenable Solutions PLC</strong><br>
+        U4, 10th Floor, TM5 Tower, Bole, Addis Ababa, Ethiopia<br>
+        +251 92 000 6666
+    </div>
+</header>
+<main>
+{% block content %}{% endblock %}
+</main>
+<footer>
+    <div class="footer-left"><span>Generated: {{ generated_at }}</span></div>
+</footer>
+</body>
+</html>

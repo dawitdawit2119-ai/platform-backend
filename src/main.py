@@ -77,19 +77,35 @@ async def lifespan(app: FastAPI):
         sqs_client = SQSClient()
         await sqs_client.connect()
 
-        async def message_handler(message: str) -> Dict[str, Any]:
-            """Changed signature - now accepts SQSMessageConsume"""
-            sqs_message: SQSMessageConsume = SQSMessageConsume(**json.loads(message))
-            payment_service: PaymentService = PaymentService()
-            fulfillment_service = PaymentFulfillmentService()
-            payment = payment_service.update_payment_status(request=sqs_message)
-            if payment:
-                fulfillment_service.start_ship_items(payment)
-            return {
-                "success": True,
-                "message_id": str(sqs_message.payload.shipment_id),
-                "should_delete": True
-            }
+        async def message_handler(message: Any) -> Dict[str, Any]:
+            """
+            Local SQS consumer: dispatch by job_type via JOB_REGISTRY, same as the
+            job-handler Lambda (src/job_handler.py). Raising leaves the message on the
+            queue for redelivery; jobs are expected to be idempotent.
+            """
+            import logging
+            from src.jobs import JOB_REGISTRY
+
+            _log = logging.getLogger(__name__)
+
+            body = message
+            # SQSClient.receive_messages already json-decodes the body; legacy publishers
+            # double-encoded it, so decode until we get a dict.
+            for _ in range(2):
+                if isinstance(body, (str, bytes)):
+                    body = json.loads(body)
+            if not isinstance(body, dict):
+                _log.error("Unsupported SQS message body: %r", message)
+                return {"success": False, "should_delete": True}
+
+            job_type = body.get("job_type")
+            job_cls = JOB_REGISTRY.get(job_type)
+            if not job_cls:
+                _log.error("Unknown job type: %s", job_type)
+                return {"success": False, "job_type": job_type, "should_delete": True}
+
+            await job_cls().run(body.get("payload") or {})
+            return {"success": True, "job_type": job_type, "should_delete": True}
 
         _processor = SQSProcessor(sqs_client, message_handler)
         consumer_task = asyncio.create_task(_processor.start_consuming())
@@ -281,8 +297,9 @@ async def get_openapi_json():
 
 
 # Configure CORS middleware
-if settings.should_allow_all_origins():
-    # For dev/local or when "*" is specified, allow all origins using regex
+if settings.env == Environment.LOCAL and settings.should_allow_all_origins():
+    # Local development only: allow all origins using regex.
+    # Never combine a wildcard with allow_credentials outside LOCAL.
     app.add_middleware(
         CORSMiddleware,
         allow_origin_regex=r".*",  # Allow all origins

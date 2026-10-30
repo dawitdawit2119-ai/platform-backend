@@ -14,8 +14,6 @@ from mock.html_file import build_telebirr_payment_html
 from src.aws_sqs_client.dependencies import get_sqs_client
 from src.aws_sqs_client.sqs_client import SQSClient
 from src.core.settings.settings import settings
-from src.services.payment import PaymentService
-from src.services.payment_fulfillment_service import PaymentFulfillmentService
 
 router = APIRouter()
 
@@ -117,7 +115,11 @@ async def process_payment(payment_id: str, sqs_client: SQSClient = Depends(get_s
     #     }
     # }
     
-    body = json.dumps({"job_type": "dispatch_shipment", "payload": {"shipment_id": str(payment_id)}})
+    # Publish a dict: SQSClient.publish_message json-encodes it. (Pre-encoding it here made the
+    # body a JSON string inside JSON, which the job-handler Lambda could not parse.)
+    # The dispatch_shipment job marks the payment paid, starts the ship items and sends the
+    # payment emails. It is idempotent, so redeliveries are safe.
+    body = {"job_type": "dispatch_shipment", "payload": {"shipment_id": str(payment_id)}}
 
     result = await sqs_client.publish_message(
         message_body=body
@@ -148,16 +150,6 @@ async def process_payment(payment_id: str, sqs_client: SQSClient = Depends(get_s
     if callback_url:
         print(f"[MOCK] Would send callback to: {callback_url}")
     
-    
-
-    # change status here for test
-    payment_service: PaymentService = PaymentService()
-    fulfillment_service = PaymentFulfillmentService()
-
-    payment = payment_service.update_payment_status_by_payment_id(payment_id)
-
-    if payment:
-         fulfillment_service.start_ship_items(payment)
 
 
     return {

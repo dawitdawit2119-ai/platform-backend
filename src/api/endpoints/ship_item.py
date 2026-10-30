@@ -31,12 +31,20 @@ from src.core.file_utils import validate_extension_from_filename
 from src.validation.ship_item import validate_create, validate_update
 from src.aws_sqs_client.dependencies import get_sqs_client
 from src.aws_sqs_client.sqs_client import SQSClient
+from src.domain.ship_status import ACTIVE_SHIP_STATUSES, sync_ship_status
+from src.core.db.unit_of_work import unit_of_work
+from src.notifications.hooks import on_ship_status_changed
+from src.services.pricing_rules import get_returning_fee
+from src.services.compliance_calendar_service import is_driver_compliant, is_truck_compliant
+from src.services import demurrage_service, finance_hooks
+from src.services.tracking import hooks as tracking_hooks
 
 router = APIRouter()
 
 
 get_ship_item_repo = get_tenant_aware_repository(ShipItemRepository)
 get_ship_item_doc_repo = get_tenant_aware_repository(ShipItemDocumentRepository)
+get_user_aware_ship_item_doc_repo = get_user_aware_repository(ShipItemDocumentRepository)
 get_user_aware_ship_item_repo = get_user_aware_repository(ShipItemRepository)
 get_container_repo = get_user_aware_repository(ContainerRepository)
 get_ship_item_container_repo = get_user_aware_repository(ShipItemContainerRepository)
@@ -50,24 +58,43 @@ RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
   ShipItemStatusEnum.REJECTED_BY_SHIPPER,
   ShipItemStatusEnum.STARTED,
+  ShipItemStatusEnum.PICKED_UP,
   ShipItemStatusEnum.DELIVERED,
 
 
 ]
-RETURNING_FEE = Decimal("10000")
+RETURNING_FEE = get_returning_fee()  # PRICING_RETURNING_FEE, default 10000 ETB
+
+
+def get_transporter_ship_item(
+    ship_item_id: int,
+    organization_id: int,
+    repo_ship_item: ShipItemRepository,
+) -> ShipItem:
+    """
+    Load a ship item and ensure it is assigned to the caller's transporter organization.
+    Raises 404 otherwise (does not reveal other tenants' items).
+    """
+    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
+    if ship_item.transporter_id != organization_id:
+        raise CustomHTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "Ship item not found or not assigned to your organization",
+            code="SHIP_ITEM_NOT_FOUND",
+        )
+    return ship_item
+
 
 def validate_document_belongs_to_ship_item(
     document_id: int,
-    ship_item_id: int,
+    ship_item: ShipItem,
     repo_document: ShipItemDocumentRepository,
-    repo_ship_item: ShipItemRepository
 ) -> ShipItemDocument:
     """
-    Ensure the document belongs to the given ship item.
+    Ensure the document belongs to the given (already ownership-checked) ship item.
     Raises 404 if not found or mismatch.
     Returns the document if valid.
     """
-    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
     document: ShipItemDocument = repo_document.get(document_id)
     if document.ship_item_id != ship_item.id:
         raise HTTPException(
@@ -83,70 +110,18 @@ def list_priced_ship_items_for_shipper(
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
     ship_id: Optional[int] = None,
+    organization_id: int = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    ship_repo: ShipRepository = Depends(get_ship_repo),
 ):
-    # First get ships with PRICED status for the current shipper
-    ship_filters = {
-        "status": ShipStatusEnum.PRICED.value
-    }
-    
-    # Get PRICED ships for the current user
-    ships_with_items, ship_total, ship_page, ship_per_page, ship_pages = ship_repo.paginated_list(
-        page=1, per_page=1000, filters=ship_filters  # Get all PRICED ships
+    # Ship items of the caller's own PRICED ships (scoped on Ship.organization_id), one query
+    items, total, page, per_page, pages = repo.paginated_list_for_shipper(
+        organization_id=organization_id,
+        ship_status=ShipStatusEnum.PRICED,
+        page=page,
+        per_page=per_page,
+        ship_id=ship_id,
     )
-    
-    if not ships_with_items:
-        return PricedShipItemsAggregatedResponse(
-            status=True,
-            message="Priced ship items fetched successfully",
-            items=[],
-            total=0,
-            page=page,
-            pages=0,
-            per_page=per_page
-        )
-    
-    # Get ship IDs from PRICED ships
-    priced_ship_ids = [ship.id for ship in ships_with_items]
-    
-    # Filter by specific ship_id if provided
-    if ship_id and ship_id not in priced_ship_ids:
-        return PricedShipItemsAggregatedResponse(
-            status=True,
-            message="Priced ship items fetched successfully",
-            items=[],
-            total=0,
-            page=page,
-            pages=0,
-            per_page=per_page
-        )
-    elif ship_id:
-        priced_ship_ids = [ship_id]
-    
-    # Now get ship items for PRICED ships
-    if len(priced_ship_ids) == 1:
-        filters = {"ship_id": priced_ship_ids[0]}
-        items, total, page, per_page, pages = repo.paginated_list(page=page, per_page=per_page, filters=filters)
-    else:
-        # For multiple ship IDs, we need to handle this differently
-        # Let's get items for each ship individually and combine them
-        all_items = []
-        total_count = 0
-        
-        for ship_id in priced_ship_ids:
-            ship_filters = {"ship_id": ship_id}
-            items_for_ship, ship_total, _, _, _ = repo.paginated_list(page=1, per_page=1000, filters=ship_filters)
-            all_items.extend(items_for_ship)
-            total_count += ship_total
-        
-        # Apply pagination to the combined results
-        start_idx = (page - 1) * per_page
-        end_idx = start_idx + per_page
-        items = all_items[start_idx:end_idx]
-        total = total_count
-        pages = (total + per_page - 1) // per_page
-    
+
     # If no items, return early
     if not items:
         return PricedShipItemsAggregatedResponse(
@@ -159,30 +134,23 @@ def list_priced_ship_items_for_shipper(
             per_page=per_page
         )
     
-    # Load ship data once per unique ship (we already have the ships)
-    ships = {ship.id: ship for ship in ships_with_items}
-    
     # Group ship items by transporter
     transporter_groups = {}
     for item in items:
         transporter_id = item.transporter_id
         if transporter_id not in transporter_groups:
-            # Find the ship for this transporter's items
-            ship = ships.get(item.ship_id)
-            
-        transporter_groups[transporter_id] = {
-             "transporter_id": transporter_id,
-              "ship_items": [],
-              "total_price": Decimal("0.0"),  
-              "total_containers": 0,
-              "currency": item.currency,
-              "pickup_date": ship.pickup_date if ship else None,
-              "delivery_date": ship.delivery_date if ship else None,
-        }
+            # Ship-level data comes from the first item's ship in this group
+            ship = item.ship
+            transporter_groups[transporter_id] = {
+                "transporter_id": transporter_id,
+                "ship_items": [],
+                "total_price": Decimal("0.0"),
+                "total_containers": 0,
+                "currency": item.currency,
+                "pickup_date": ship.pickup_date if ship else None,
+                "delivery_date": ship.delivery_date if ship else None,
+            }
 
-        transporter_groups[transporter_id]["total_price"] += item.computed_price 
-
-        
         # Add ship item to group (without ship-level data)
         transporter_groups[transporter_id]["ship_items"].append(TransporterShipItem.model_validate(item))
         transporter_groups[transporter_id]["total_price"] += item.computed_price
@@ -205,20 +173,26 @@ def list_priced_ship_items_for_shipper(
 @router.get("/{id}/shipper", dependencies=[Depends(shipper_only)], response_model=ShipItemResponse)
 def get_priced_ship_item_for_shipper(
     id: int,
+    organization_id: int = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     ship_repo: ShipRepository = Depends(get_ship_repo),
 ):
     ship_item = repo.get(id)
-    
+
     if not ship_item:
         raise HTTPException(
             status_code=404,
             detail="Ship item not found"
         )
-    
-    # Check if the ship has PRICED status
+
+    # Ship must belong to the caller's (shipper) organization and be PRICED
     ship = ship_repo.get(ship_item.ship_id)
-    if not ship or ship.status != ShipStatusEnum.PRICED:
+    if not ship or ship.organization_id != organization_id:
+        raise HTTPException(
+            status_code=404,
+            detail="Ship item not found"
+        )
+    if ship.status != ShipStatusEnum.PRICED:
         raise HTTPException(
             status_code=404,
             detail="Priced ship item not found - ship is not in PRICED status"
@@ -424,22 +398,34 @@ TRANSPORTER ASSIGN
 
 """
 
-ASSIGN_TRUCK_RESTRICTED_STATUSES = [
-  ShipItemStatusEnum.CREATED,
-  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+# Truck / driver may be (re)assigned once the shipper accepted the item, before or after
+# the commission is paid. Blocked once picked up / delivered, or before acceptance.
+ASSIGN_ALLOWED_STATUSES = [
+  ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
+  ShipItemStatusEnum.STARTED,
 ]
 
 @router.patch("/{ship_item_id}/assign_truck",
-              dependencies=[Depends(transporter_only)], 
+              dependencies=[Depends(transporter_only)],
               response_model=ShipItemAssignTruckResponse)
-def assign_truck(
+async def assign_truck(
     ship_item_id: int,
     truck_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
     truck_repo: TruckRepository = Depends(get_tenant_aware_repository(TruckRepository)),
     document_repo: DocumentRepository = Depends(get_document_repo),
-): 
+    sqs_client: SQSClient = Depends(get_sqs_client),
+):
+    ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo)
+
+    if ship_item.status not in ASSIGN_ALLOWED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot assign truck to ship item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
 
     # validate docs
     required_docs = [
@@ -460,14 +446,16 @@ def assign_truck(
             code="MISSING_TRUCK_DOCUMENT",
         )
 
-    ship_item: ShipItem = repo.get(ship_item_id)
-    if(ship_item.transporter_id != organization_id):
-         raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Invalid Shipper",
-            code="SHIP_ITEM_RESTRICTED_STATUS")
-
     truck: Truck = truck_repo.get(id=truck_id)
+
+    compliance = is_truck_compliant(repo.db, truck.id)
+    if not compliance.compliant:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Truck has expired or missing compliance items: "
+            + ", ".join(f"{i.item_type} ({i.reason})" for i in compliance.issues),
+            code="TRUCK_NOT_COMPLIANT",
+        )
     #  40ft container requires flatbed truck
     has_40ft_container = any( 
        c.container_size == ContainerSizeEnum.FORTY_FEET
@@ -481,48 +469,51 @@ def assign_truck(
             code="INVALID_TRUCK_TYPE_FOR_CONTAINER",
     )
 
+    if ship_item.truck_id == truck.id:
+        return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
+
     if truck.assigend:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Truck already assigend on another ship",
             code="SHIP_ITEM_RESTRICTED_STATUS")
 
-    if ship_item.status in ASSIGN_TRUCK_RESTRICTED_STATUSES:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Cannot assign truck ship item with status {ship_item.status.value}",
-            code="SHIP_ITEM_RESTRICTED_STATUS"
-     )
-    
-    # Missing unassignment logic
-    if ship_item.truck_id:  # If truck already assigned
-        old_truck = truck_repo.get(ship_item.truck_id)
-        old_truck.assigend = False  # Unassign previous truck
+    # Release previously assigned truck
+    if ship_item.truck is not None:
+        ship_item.truck.assigend = False
 
     ship_item.truck_id = truck.id     # Assign new truck
     truck.assigend = True            # Mark new truck as assigned
 
     repo.commit()
+    old_status, new_status = sync_ship_status(ship_item.ship_id, ship_repo, repo)
+    if old_status != new_status:
+        await on_ship_status_changed(ship_item.ship_id, old_status, new_status, sqs_client=sqs_client)
     return ShipItemAssignTruckResponse(status=True, message="Truck assigend")
 
 
-ASSIGN_DRIVER_RESTRICTED_STATUSES = [
-  ShipItemStatusEnum.CREATED,
-  ShipItemStatusEnum.REJECTED_BY_SHIPPER
-]
-
 @router.patch("/{ship_item_id}/assign_driver",
-              dependencies=[Depends(transporter_only)], 
+              dependencies=[Depends(transporter_only)],
               response_model=ShipItemAssignTruckResponse)
-def assign_driver(
+async def assign_driver(
     ship_item_id: int,
     driver_id: int,
     organization_id = Depends(get_current_user_tenant),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
     driver_repo: DriverRepository = Depends(get_tenant_aware_repository(DriverRepository)),
     document_repo: DocumentRepository = Depends(get_document_repo),
-
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
+    ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo)
+
+    if ship_item.status not in ASSIGN_ALLOWED_STATUSES:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot assign driver to ship item with status {ship_item.status.value}",
+            code="SHIP_ITEM_RESTRICTED_STATUS"
+     )
+
     # validate docs
     required_docs = [
         DocumentTypeEnum.DRIVER_ID,
@@ -542,37 +533,86 @@ def assign_driver(
             "Driver id and license must be uploaded before assigning to ship item.",
             code="MISSING_DRIVER_DOCUMENTS",
         )
-    ship_item: ShipItem = repo.get(ship_item_id)
-    if(ship_item.transporter_id != organization_id):
-        raise CustomHTTPException(
-        status.HTTP_400_BAD_REQUEST,
-        f"Invalid Shipper",
-        code="SHIP_ITEM_RESTRICTED_STATUS")
-    
+
     driver: Driver = driver_repo.get(id=driver_id)
+
+    compliance = is_driver_compliant(repo.db, driver.id)
+    if not compliance.compliant:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Driver has expired or missing compliance items: "
+            + ", ".join(f"{i.item_type} ({i.reason})" for i in compliance.issues),
+            code="DRIVER_NOT_COMPLIANT",
+        )
+
+    if ship_item.driver_id == driver.id:
+        return ShipItemAssignTruckResponse(status=True, message="Driver assigend")
 
     if driver.assigend:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             f"Driver already assigend on another ship",
             code="SHIP_ITEM_RESTRICTED_STATUS")
-    
-    if ship_item.status in ASSIGN_DRIVER_RESTRICTED_STATUSES:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Cannot assign truck ship item with status {ship_item.status.value}",
-            code="SHIP_ITEM_RESTRICTED_STATUS"
-     )
-    
-    # Missing unassignment logic
-    if ship_item.driver_id:  # If driver already assigned
-        old_driver = driver_repo.get(ship_item.driver_id)
-        old_driver.assigend = False  # Unassign previous driver
+
+    # Release previously assigned driver
+    if ship_item.driver is not None:
+        ship_item.driver.assigend = False
 
     ship_item.driver_id = driver.id   # Assign new driver
     driver.assigend = True            # Mark new driver as assigned
     repo.commit()
+    old_status, new_status = sync_ship_status(ship_item.ship_id, ship_repo, repo)
+    if old_status != new_status:
+        await on_ship_status_changed(ship_item.ship_id, old_status, new_status, sqs_client=sqs_client)
     return ShipItemAssignTruckResponse(status=True, message="Driver assigend")
+
+
+@router.patch(
+    "/{ship_item_id}/mark-as-picked-up",
+    dependencies=[Depends(transporter_only)],
+    response_model=GenericCUDResponse,
+    summary="Mark ship item as picked up (truck loaded)",
+)
+async def mark_as_picked_up_ship_item(
+    ship_item_id: int,
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
+    ship_repo: ShipRepository = Depends(get_ship_repo),
+    sqs_client: SQSClient = Depends(get_sqs_client),
+):
+    ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo)
+
+    if ship_item.status != ShipItemStatusEnum.STARTED:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"Cannot mark ship item as picked up with status {ship_item.status.value}. Required status: started",
+            code="SHIP_ITEM_RESTRICTED_STATUS",
+        )
+
+    if not ship_item.truck_id or not ship_item.driver_id:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Truck and driver must be assigned before marking ship item as picked up",
+            code="SHIP_ITEM_TRUCK_DRIVER_REQUIRED",
+        )
+
+    with unit_of_work(repo, ship_repo):
+        ship_item = repo.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.PICKED_UP})
+        # Loaded at the port: stop the port demurrage clock (no-op without free-time setup)
+        picked_up_at = ship_item.updated_at
+        for container in ship_item.containers:
+            demurrage_service.on_container_gate_out(repo.db, container.id, picked_up_at)
+        old_status, new_status = sync_ship_status(ship_item.ship_id, ship_repo, repo)
+
+    tracking_hooks.on_ship_item_picked_up(repo.db, ship_item_id)
+    if old_status != new_status:
+        await on_ship_status_changed(ship_item.ship_id, old_status, new_status, sqs_client=sqs_client)
+
+    return GenericCUDResponse(
+        status=True,
+        success_message="Ship item marked as picked up",
+        result=ShipItemResponse.model_validate(ship_item),
+    )
 
 """
 -- end
@@ -592,7 +632,8 @@ async def upload_ship_item_document(
     container_id: Optional[int] = Form(
         None, description="Container ID if document is for a specific container"
     ),
-    repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     repo_ship: ShipRepository = Depends(get_ship_repo),
     repo_container: ContainerRepository = Depends(get_container_repo),
@@ -600,27 +641,28 @@ async def upload_ship_item_document(
         get_ship_item_container_repo
     ),
 ):
+    ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
+
     # Validate ship item status before allowing document upload
-    ship_item = repo_ship_item.get(ship_item_id)
-    if ship_item.status != ShipItemStatusEnum.STARTED:
+    if ship_item.status not in (ShipItemStatusEnum.STARTED, ShipItemStatusEnum.PICKED_UP):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
                 "Document upload is only allowed after ship item has started. "
-                f"Current ship status: {ship_item.status.value}. "
-                "Required status: started"
+                f"Current ship item status: {ship_item.status.value}. "
+                "Required status: started or picked_up"
             ),
         )
 
     # Validate ship status before allowing document upload
     ship = repo_ship.get(ship_item.ship_id)
-    if ship.status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+    if ship.status not in ACTIVE_SHIP_STATUSES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=(
-                "Document upload is only allowed after shipment has started. "
+                "Document upload is only allowed while the shipment is active. "
                 f"Current ship status: {ship.status.value}. "
-                "Required status: accepted_by_shipper"
+                f"Allowed statuses: {', '.join(s.value for s in ACTIVE_SHIP_STATUSES)}"
             ),
         )
 
@@ -684,9 +726,20 @@ async def upload_ship_item_document(
         "file_ext": file_ext,
         "status": DocumentStatusEnum.APPROVED,
         "container_id": container_id,
+        # stamped with the uploading transporter's organization (previous tenant-aware behaviour)
+        "organization_id": organization_id,
     }
 
-    return repo_document.create(document)
+    doc = repo_document.create(document)
+
+    # Interchange document = empty container returned: stop the detention clock
+    if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT:
+        targets = [container_id] if container_id else [c.id for c in ship_item.containers if c.is_returning]
+        for cid in targets:
+            demurrage_service.on_empty_container_returned(repo_document.db, cid, doc.created_at)
+        repo_document.db.commit()
+
+    return doc
 
 
 
@@ -701,10 +754,10 @@ async def upload_ship_item_document(
 async def list_ship_item_documents(
     ship_item_id: int,
     container_id: Optional[int] = Query(None, description="Filter by container ID"),
-    repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
+    organization_id: int = Depends(get_current_user_tenant),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
+    ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
     documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
     
     # Filter by container if specified
@@ -772,12 +825,12 @@ async def list_ship_item_documents_shipper(
 async def get_ship_item_document(
     ship_item_id: int,
     document_id: int,
-    repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    document = validate_document_belongs_to_ship_item(
-        document_id, ship_item_id, repo_document, repo_ship_item
-    )
+    ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
+    document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
 
     return await DocumentService.to_document_response(doc=document)
 
@@ -792,12 +845,12 @@ async def update_ship_item_document(
     document_id: int,
     document_type: Optional[ShipItemDocumentTypeEnum] = Form(None, description="Type of the document"),
     file: Optional[UploadFile] = File(None, description="The document file to upload"),
-    repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    document = validate_document_belongs_to_ship_item(
-        document_id, ship_item_id, repo_document, repo_ship_item
-    )
+    ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
+    document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
 
     if file:
         file_ext = validate_extension_from_filename(file.filename)
@@ -820,12 +873,12 @@ async def update_ship_item_document(
 async def delete_ship_item_document(
     ship_item_id: int,
     document_id: int,
-    repo_document: ShipItemDocumentRepository = Depends(get_ship_item_doc_repo),
-    repo_ship_item: ShipItemRepository = Depends(get_ship_item_repo),
+    organization_id: int = Depends(get_current_user_tenant),
+    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
+    repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    document = validate_document_belongs_to_ship_item(
-        document_id, ship_item_id, repo_document, repo_ship_item
-    )
+    ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
+    document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
 
     success = repo_document.soft_delete(document.id)
     if not success:
@@ -856,11 +909,12 @@ async def mark_as_delivered_ship_item(
                 detail="Ship item not found")
     
     containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
-    
-    if ship_item.status != ShipItemStatusEnum.STARTED:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED status")
+
     if ship_item.status == ShipItemStatusEnum.DELIVERED:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is already delivered")
+    # STARTED kept for backward compatibility (items started before the picked_up step existed)
+    if ship_item.status not in (ShipItemStatusEnum.STARTED, ShipItemStatusEnum.PICKED_UP):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED or PICKED_UP status")
 
     #FIXME ADD SHIP STATUS VALIDATION ALSO
 
@@ -888,9 +942,25 @@ async def mark_as_delivered_ship_item(
         ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT.value} not fulfilled")
 
 
-    repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
-    if repo_ship.are_all_ship_items_in_status(ship_id=ship_item.ship_id, expected_status=ShipItemStatusEnum.DELIVERED):
-        repo_ship.update(id=ship_item.ship_id, obj_in={"status": ShipStatusEnum.COMPLETED})
+    # Release truck and driver so they can be assigned to other ship items
+    if ship_item.truck is not None:
+        ship_item.truck.assigend = False
+    if ship_item.driver is not None:
+        ship_item.driver.assigend = False
+
+    # Status change, transporter payable and shipper invoice line commit together
+    with unit_of_work(repo_ship_item, repo_ship):
+        repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
+        payable = finance_hooks.on_ship_item_delivered(repo_ship_item.db, ship_item_id)
+        old_ship_status, new_ship_status = sync_ship_status(ship_item.ship_id, repo_ship, repo_ship_item)
+
+    for message in getattr(payable, "_pending_messages", None) or []:
+        await sqs_client.publish_message(message_body=message)
+    tracking_hooks.on_ship_item_delivered(repo_ship_item.db, ship_item_id)
+    if old_ship_status != new_ship_status:
+        await on_ship_status_changed(ship_item.ship_id, old_ship_status, new_ship_status, sqs_client=sqs_client)
+
+    if new_ship_status == ShipStatusEnum.COMPLETED and old_ship_status != new_ship_status:
         ship = repo_ship.get(id=ship_item.ship_id)
         # Push SQS job for shipper notification
         await sqs_client.publish_message(

@@ -1,56 +1,68 @@
+import hmac
+import secrets
+import string
+import uuid
 from datetime import UTC, datetime, timedelta
-from fastapi import Depends, HTTPException
-from fastapi.responses import StreamingResponse
-import io, uuid, random, string
 
-from typing import Tuple
+from fastapi import HTTPException
+from sqlalchemy import insert
+from sqlalchemy.orm import Session
 
 from src.api.schemas.captcha import CaptchaData
+from src.core.settings.auth_settings import auth_settings
+from src.core.settings.settings import settings
 from src.models.models import Captcha
 from src.repositories.captcha_repository import CaptchaRepository
-from src.repositories.dependencies import get_repository
-from src.core.settings.settings import settings
 
-repo: CaptchaRepository = CaptchaRepository(tenant_enabled=False)
+CAPTCHA_TEXT_LENGTH = 6
+_CAPTCHA_ALPHABET = string.ascii_uppercase + string.digits
 
-captcha_text_lenght = 6
+
 def generate_captcha_text() -> CaptchaData:
     return CaptchaData(
         captcha_id=str(uuid.uuid4()),
-        captcha_text=''.join(
-            random.choices(string.ascii_uppercase + string.digits, k=captcha_text_lenght)
+        captcha_text="".join(secrets.choice(_CAPTCHA_ALPHABET) for _ in range(CAPTCHA_TEXT_LENGTH)),
+    )
+
+
+def _repo(db: Session) -> CaptchaRepository:
+    return CaptchaRepository(db=db, organization_id=None, tenant_enabled=False)
+
+
+def get_captcha(captcha_data: CaptchaData, db: Session) -> CaptchaData:
+    """Persist a new CAPTCHA (commits). Core insert so the solution isn't copied into audit_log."""
+    repo = _repo(db)
+    repo.delete_expired_captchas()
+    db.execute(
+        insert(Captcha).values(
+            captcha_id=captcha_data.captcha_id,
+            solution=captcha_data.captcha_text,
+            expires_at=datetime.now(UTC) + timedelta(seconds=auth_settings.captcha_ttl_seconds),
+            deleted=False,
         )
     )
-
-def get_captcha(captcha_data: CaptchaData)-> CaptchaData:
-    """
-    Generate a new CAPTCHA image and return it with a unique captcha_id
-    """
-    
-    new_captcha = Captcha(
-        captcha_id = captcha_data.captcha_id,
-        solution = captcha_data.captcha_text,
-        expires_at = datetime.now(UTC) + timedelta(seconds=60)
-    )
-    repo.create(obj_in=new_captcha.to_dict(include_solution=True))
-
+    db.commit()
     return captcha_data
 
-def verify_captcha(captcha_id: str, solution: str):
-    """
-    Verify the CAPTCHA solution
-    """
 
+def verify_captcha(captcha_id: str, solution: str, db: Session) -> bool:
+    """
+    Verify the CAPTCHA solution. The captcha is consumed by any attempt (right or wrong)
+    and the consumption is committed before an error is raised.
+    """
     if not settings.require_captcha:
-        return
-    
-    captcha = repo.get_captcha_by_id(captcha_id=captcha_id)
+        return True
+
+    captcha = _repo(db).consume(captcha_id=captcha_id)
+    db.commit()
+
     if not captcha:
         raise HTTPException(status_code=400, detail="Invalid CAPTCHA ID")
 
-    if solution.upper() != captcha.solution.upper():
+    if captcha.expires_at <= datetime.now(UTC):
+        raise HTTPException(status_code=400, detail="CAPTCHA expired")
+
+    if not hmac.compare_digest((solution or "").strip().upper().encode(), captcha.solution.upper().encode()):
         raise HTTPException(status_code=400, detail="Incorrect CAPTCHA")
 
-    # Remove CAPTCHA once verified
-    repo.hard_delete(id=captcha.id)
     return True

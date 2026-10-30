@@ -16,6 +16,11 @@ class PaymentRepository(BaseRepository[Payment]):
         Search Payment by payment_id.
         Returns None if not found.
         """
+        if isinstance(payment_id, str):
+            try:
+                payment_id = uuid.UUID(payment_id)
+            except ValueError:
+                return None
         query = select(Payment).where(Payment.payment_id == payment_id)
         result = self.db.execute(query)
         payment = result.scalar_one_or_none()
@@ -54,7 +59,9 @@ class PaymentRepository(BaseRepository[Payment]):
 
 
         self.db.add(payment)
-        self.db.commit()
+        self.db.flush()
+        if not self._in_transaction:
+            self.db.commit()
         self.db.refresh(payment)
 
         return payment
@@ -76,10 +83,39 @@ class PaymentRepository(BaseRepository[Payment]):
         payment.paid = True
 
         self.db.add(payment)
-        self.db.commit()
+        self.db.flush()
+        if not self._in_transaction:
+            self.db.commit()
         self.db.refresh(payment)
 
         return payment
+
+    def mark_as_paid_if_unpaid(self, id: int) -> bool:
+        """
+        Idempotently mark a payment as paid.
+        Locks the payment row (SELECT ... FOR UPDATE) so concurrent confirmations
+        (CS manual confirm, Telebirr callback, SQS redelivery) cannot both fulfill it.
+        Returns True only when this call transitioned the payment from unpaid to paid.
+        """
+        stmt = (
+            select(Payment)
+            .where(Payment.id == id, Payment.deleted.is_(False))
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        stmt = self._apply_tenant_scope(stmt)
+
+        def action():
+            payment = self.db.scalars(stmt).one()
+            if payment.paid:
+                return False
+            payment.paid = True
+            self.db.flush()
+            if not self._in_transaction:
+                self.db.commit()
+            return True
+
+        return self._execute(action)
     
 
     def list_payments(

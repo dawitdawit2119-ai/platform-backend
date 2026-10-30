@@ -2,21 +2,23 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, s
 from typing import List, Optional
 from src.api.schemas.ship_document import (
     ShipDocumentCreate,
+    ShipDocumentCSUpdateRequest,
     ShipDocumentResponse,
     ShipDocumentPaginatedResponse
 )
+from src.core.security.dependencies import cs_only
 from src.core.file_utils import validate_extension_from_filename
 from src.domain.enums.document import ShipDocumentTypeEnum,DocumentStatusEnum
+from src.domain.enums.ship import ShipStatusEnum
 from src.models.models import Ship, ShipDocument
 from src.repositories.ship_document_repository import ShipDocumentRepository
 from src.repositories.ship_repository import ShipRepository
-from src.repositories.dependencies import get_tenant_aware_repository
+from src.repositories.dependencies import get_tenant_aware_repository, get_user_aware_repository
 from src.services.document import DocumentService
 
 router = APIRouter()
 
-# cs_router = 
-
+cs_router = APIRouter(dependencies=[Depends(cs_only)])
 
 
 @router.post("/", response_model=ShipDocumentResponse, status_code=http_status.HTTP_201_CREATED)
@@ -33,24 +35,33 @@ async def create_ship_document(
     # Verify ship exists and belongs to the tenant (raises exception if not found)
     ship: Ship = ship_repo.get(ship_id)
     
-    # Check if document of this type already exists for the ship
-    if document_repo.exists_for_ship(ship_id, document_type.value):
+    existing: Optional[ShipDocument] = document_repo.get_by_ship_id_and_type(ship_id, document_type.value)
+    if existing and ship.status != ShipStatusEnum.CREATED:
         raise HTTPException(
             status_code=http_status.HTTP_400_BAD_REQUEST,
-            detail=f"Document of type '{document_type.value}' already exists for this ship"
+            detail=f"Document of type '{document_type.value}' can no longer be replaced for this ship"
         )
-    
+
+    file_path = str(await DocumentService.save_on_aws(file=file))
+
+    # Re-upload of an existing type replaces the file and sends it back to CS review
+    if existing:
+        return document_repo.update(existing.id, {
+            "file_path": file_path,
+            "file_ext": file_ext,
+            "status": DocumentStatusEnum.PENDING,
+            "rejection_reason": None,
+        })
+
     document = {
         "document_type": document_type,
-        "file_path": str(await DocumentService.save_on_aws(file=file)),
+        "file_path": file_path,
         "ship_id": ship_id,
         "file_ext": file_ext,
-        "status":DocumentStatusEnum.APPROVED
-
-        
-
+        # CS must review before the document counts towards the price request check
+        "status": DocumentStatusEnum.PENDING,
     }
-    
+
     # Create the document
     document = document_repo.create(document)
     return document
@@ -146,3 +157,28 @@ def soft_delete_ship_document(
     
     # Soft delete the document
     document_repo.soft_delete(document_id)
+
+
+@cs_router.patch(
+    "/ship-documents/{document_id}",
+    response_model=ShipDocumentResponse,
+    summary="Review (approve / reject) a ship document for cs",
+)
+async def update_ship_document_for_cs(
+    document_id: int,
+    payload: ShipDocumentCSUpdateRequest,
+    document_repo: ShipDocumentRepository = Depends(get_user_aware_repository(ShipDocumentRepository)),
+):
+    document: ShipDocument = document_repo.get(id=document_id)
+
+    document.status = payload.status
+
+    # update rejection_reason only if provided
+    if payload.rejection_reason is not None:
+        document.rejection_reason = payload.rejection_reason
+    elif payload.status == DocumentStatusEnum.APPROVED:
+        document.rejection_reason = None
+
+    document_repo.commit()
+    document_repo.refresh(document)
+    return await DocumentService.to_ship_document_response(doc=document)

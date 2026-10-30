@@ -4,3 +4,4 @@ class Roles:
     SHIPPER = "shipper"
     TRANSPORTER = "transporter"
     CS = "cs"
+    CLEARING_AGENT = "clearing_agent"

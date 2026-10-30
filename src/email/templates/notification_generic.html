@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>{{ subject }}</h2>
+
+<p style="white-space: pre-line;">{{ body }}</p>
+
+{% if link_url %}
+<p>
+<a href="{{ link_url }}" style="background-color:#1a73e8;color:white;padding:6px 10px;text-decoration:none;border-radius:4px;font-size:14px;">
+{{ link_label or "Open" }}
+</a>
+</p>
+{% endif %}
+
+<p>Thank you for using our service.</p>
+{% endblock %}

@@ -160,6 +160,7 @@ class AssignContainersRequest(BaseModel):
 
 class AssignShipItemsRequest(BaseModel):
     ship_item_ids: List[int] = Field(..., min_length=1, description="IDs of ship items to continue with ship")
+    quote_hash: Optional[str] = Field(None, description="document_hash of the quote the shipper reviewed; 409 if the quote changed since")
 
 
 class TransporterSuggestion(BaseModel):

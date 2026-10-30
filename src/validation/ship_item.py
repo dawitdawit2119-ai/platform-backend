@@ -43,7 +43,10 @@ def validate_create(
 
 RESTRICTED_STATUSES = [
   ShipItemStatusEnum.ACCEPTED_BY_SHIPPER,
-  ShipItemStatusEnum.REJECTED_BY_SHIPPER
+  ShipItemStatusEnum.REJECTED_BY_SHIPPER,
+  ShipItemStatusEnum.STARTED,
+  ShipItemStatusEnum.PICKED_UP,
+  ShipItemStatusEnum.DELIVERED,
 ]
 
 def validate_update(data: ShipItemUpdate, ship_item: ShipItem, containers: List[Container],

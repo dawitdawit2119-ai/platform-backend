@@ -7,6 +7,7 @@ class UserTypeEnum(Enum):
     ADMIN = "admin" #FIXME
     CUSTOMER_SUPPORT = "cs"
     BACKOFFICE = "backoffice"
+    CLEARING_AGENT = "clearing_agent"  # customs broker user; belongs to a clearing_agent organization
 
 
 class UserStatusEnum(Enum):

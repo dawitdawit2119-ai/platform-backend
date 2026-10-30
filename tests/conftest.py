@@ -18,6 +18,11 @@ def apply_migrations():
     """
     # 1. Load the alembic configuration
     # Ensure alembic.ini is in your project root
+    # Teardown drops every table, so refuse to run against anything but a *_test database
+    if not engine.url.database or not engine.url.database.endswith("_test"):
+        pytest.exit(f"Refusing to run tests against database '{engine.url.database}'. "
+                    "Point DB_NAME at a database ending in '_test'.", returncode=1)
+
     alembic_cfg = Config("alembic.ini")
     
     # 2. Optional: Override the database URL to use a test database

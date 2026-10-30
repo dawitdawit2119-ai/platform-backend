@@ -6,6 +6,7 @@ from src.core.tracking_utils import is_valid_tracking_number
 from fastapi import status
 
 from src.domain.enums.ship import ShipStatusEnum
+from src.domain.ship_status import TRACKABLE_SHIP_STATUSES
 
 def validate_tracking_number(tracking_number: str):
     if not is_valid_tracking_number(tracking_number):
@@ -17,7 +18,7 @@ def validate_tracking_number(tracking_number: str):
     
 
 def validate_tracking_ship_status(status: ShipStatusEnum):
-    if status != ShipStatusEnum.ACCEPTED_BY_SHIPPER:
+    if status not in TRACKABLE_SHIP_STATUSES:
         raise CustomHTTPException(
             status.HTTP_400_BAD_REQUEST,
             "This shipment is either not started yet or has already been completed. "

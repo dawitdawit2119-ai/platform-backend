@@ -21,6 +21,24 @@ from enum import Enum
 import base64
 from src.core.db.session import Base
 from sqlalchemy.orm.collections import InstrumentedList
+
+# Never copy secrets into audit_log
+REDACTED = "***"
+SENSITIVE_FIELDS = {"password", "solution", "token", "jti", "replaced_by", "code_hash"}
+SENSITIVE_FIELDS_BY_TABLE = {"otp": {"code"}, "gps_client_state": {"token"}}
+
+
+def _redact(table_name: str, data: Optional[Dict]) -> Optional[Dict]:
+    if not data:
+        return data
+    fields = SENSITIVE_FIELDS | SENSITIVE_FIELDS_BY_TABLE.get(table_name, set())
+    return {
+        k: ((REDACTED, REDACTED) if isinstance(v, (tuple, list)) and len(v) == 2 else REDACTED)
+        if k in fields and v is not None else v
+        for k, v in data.items()
+    }
+
+
 class AuditManager:
     """Centralized audit logging manager"""
     
@@ -235,14 +253,15 @@ class AuditManager:
         else:
             record_id = getattr(instance, 'id', None)
         
+        table_name = instance.__tablename__
         audit = AuditLog(
             user_id=current_user_id if current_user_id else None,
-            table_name=instance.__tablename__,
+            table_name=table_name,
             record_id=record_id,
             action=action,
-            old_data=old_data,
-            new_data=new_data,
-            changes=changes,
+            old_data=_redact(table_name, old_data),
+            new_data=_redact(table_name, new_data),
+            changes=_redact(table_name, changes),
             organization_id=organization_id
         )
         session.add(audit)

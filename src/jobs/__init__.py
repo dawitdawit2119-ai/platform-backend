@@ -15,6 +15,13 @@ from src.jobs.send_commission_email import SendCommissionEmailToTransporter
 from src.jobs.send_commission_paid_email import SendCommissionPaidEmail
 from src.jobs.send_transporter_moving_email import SendTransporterMovingEmail
 from src.jobs.send_ship_completed_email import SendShipCompletedEmail
+from src.jobs.send_notification import SendNotification
+from src.jobs.expire_load_offers import ExpireLoadOffers
+from src.jobs.expire_contract_rates import ExpireContractRates
+from src.jobs.payout_sla_check import PayoutSlaCheck
+from src.jobs.driver_scorecard_backfill import DriverScorecardBackfill
+from src.jobs.demurrage_check import DemurrageCheck
+from src.jobs.compliance_reminders import ComplianceReminders, ComplianceSync
 
 
 
@@ -32,6 +39,14 @@ JOB_REGISTRY: Dict[str, Type[Job]] = {
     "send_commission_paid_email": SendCommissionPaidEmail,
     "send_transporter_moving_email": SendTransporterMovingEmail,
     "send_ship_completed_email": SendShipCompletedEmail,
+    "send_notification": SendNotification,
+    "expire_load_offers": ExpireLoadOffers,           # every 5 min
+    "expire_contract_rates": ExpireContractRates,     # daily
+    "payout_sla_check": PayoutSlaCheck,               # daily ~06:00 Addis
+    "driver_scorecard_backfill": DriverScorecardBackfill,  # daily 01:00 Addis
+    "demurrage_check": DemurrageCheck,                # daily 06:00 Addis
+    "compliance_reminders": ComplianceReminders,      # daily 06:30 Addis
+    "compliance_sync": ComplianceSync,                # hourly (optional)
 
 }
 

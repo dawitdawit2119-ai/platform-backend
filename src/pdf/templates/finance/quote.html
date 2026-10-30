@@ -1,0 +1,81 @@
+{% extends "finance/_base.html" %}
+{% block content %}
+<div class="section two-col">
+  <div>
+    <p><strong>Quote #:</strong> {{ q.quote_reference }}</p>
+    <p><strong>Tracking #:</strong> {{ q.tracking_number }}</p>
+    <p><strong>Valid until:</strong> {{ valid_until }}</p>
+  </div>
+  <div>
+    <p><strong>Prepared for:</strong> {{ shipper.name }}</p>
+    <p>{{ shipper.email or "" }} {{ shipper.phone or "" }}</p>
+  </div>
+</div>
+
+<div class="section">
+  <h2>Shipment</h2>
+  <p><strong>Route:</strong> {{ q.origin | replace("_", " ") | title }} &rarr; {{ q.destination | replace("_", " ") | title }}</p>
+  <p><strong>Pickup:</strong> {{ q.pickup_date }} &nbsp; <strong>Delivery:</strong> {{ q.delivery_date }}</p>
+</div>
+
+{% for g in q.groups %}
+<div class="section">
+  <h3>Transporter: {{ g.transporter_name or ("#" ~ g.transporter_id) }}</h3>
+  <table border="1" cellspacing="0" cellpadding="5">
+    <thead>
+      <tr><th>Item</th><th>Containers</th><th class="right">Freight ({{ q.currency }})</th><th class="right">Returning fee</th><th class="right">Subtotal</th></tr>
+    </thead>
+    <tbody>
+    {% for it in g["items"] %}
+      <tr>
+        <td>#{{ it.ship_item_id }}</td>
+        <td>
+          {% for c in it.containers %}
+            {{ c.container_number }} ({{ c.size }} {{ c.type }}){% if c.is_returning %} <strong>returning</strong>{% endif %}<br>
+          {% endfor %}
+        </td>
+        <td class="right">{{ it.freight }}</td>
+        <td class="right">{{ it.returning_fee }}</td>
+        <td class="right">{{ it.subtotal }}</td>
+      </tr>
+    {% endfor %}
+      <tr><th colspan="4" class="right">Transporter subtotal</th><th class="right">{{ g.subtotal }}</th></tr>
+    </tbody>
+  </table>
+</div>
+{% endfor %}
+
+{% if q.insurance %}
+<div class="section">
+  <h3>Cargo insurance</h3>
+  <p>{{ q.insurance.product_name }} by {{ q.insurance.insurer_name }} &mdash;
+     declared value {{ q.insurance.declared_value }} {{ q.currency }} at {{ q.insurance.rate_percent }}%:
+     premium <strong>{{ q.insurance.premium }} {{ q.currency }}</strong></p>
+</div>
+{% endif %}
+
+<div class="section totals-container">
+  <table border="1" cellspacing="0" cellpadding="5">
+    <tr><td>Freight</td><td class="right">{{ q.totals.freight }}</td></tr>
+    <tr><td>Returning fees</td><td class="right">{{ q.totals.returning_fees }}</td></tr>
+    <tr><td>Insurance premium</td><td class="right">{{ q.totals.insurance }}</td></tr>
+    <tr><td>VAT</td><td class="right">{{ q.totals.vat }}</td></tr>
+    <tr><th>Total (all items, {{ q.currency }})</th><th class="right">{{ q.totals.total }}</th></tr>
+  </table>
+</div>
+
+<div class="section">
+  <h3>Terms</h3>
+  <ul class="terms">
+    <li>Prices are per ship item; you may accept some items only. Totals above cover all quoted items.</li>
+    <li>Payment: {% if q.payment_terms.credit_days > 0 %}{{ q.payment_terms.credit_days }} days after invoice{% else %}due on invoice{% endif %}
+        ({{ q.payment_terms.billing_cycle | replace("_", " ") }} invoicing). Freight is invoiced after delivery.</li>
+    <li>Returning-container fees apply to containers marked returning.</li>
+    <li>Insurance, if selected, is provided by the named insurer and becomes active on acceptance.</li>
+    <li>This quote is valid until the date above and subject to platform terms version {{ q.terms_version }}.</li>
+    <li>Acceptance on the platform is recorded with user, time, IP address and the fingerprint below.</li>
+  </ul>
+  <p class="muted">Quote fingerprint (SHA-256):</p>
+  <p class="hash">{{ document_hash }}</p>
+</div>
+{% endblock %}

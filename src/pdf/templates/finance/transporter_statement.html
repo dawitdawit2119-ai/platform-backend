@@ -1,0 +1,82 @@
+{% extends "finance/_base.html" %}
+{% block content %}
+<div class="section two-col">
+  <div>
+    <p><strong>Transporter:</strong> {{ transporter.name }}</p>
+    <p>{{ transporter.email or "" }} {{ transporter.phone or "" }}</p>
+  </div>
+  <div>
+    <p><strong>Period:</strong> {{ date_from }} to {{ date_to }}</p>
+  </div>
+</div>
+
+<div class="section totals-container">
+  <table border="1" cellspacing="0" cellpadding="5">
+    <tr><td>Gross earned (period)</td><td class="right">{{ "%.2f"|format(st.totals.gross_earned) }}</td></tr>
+    <tr><td>Commission deducted</td><td class="right">{{ "%.2f"|format(st.totals.commission_deducted) }}</td></tr>
+    <tr><td>Fuel advances deducted</td><td class="right">{{ "%.2f"|format(st.totals.fuel_advance_deducted) }}</td></tr>
+    <tr><td>Net earned (period)</td><td class="right">{{ "%.2f"|format(st.totals.net_earned) }}</td></tr>
+    <tr><td>Paid out (period)</td><td class="right">{{ "%.2f"|format(st.totals.paid_out) }}</td></tr>
+    <tr><th>Balance due to you (all time)</th><th class="right">{{ "%.2f"|format(st.totals.balance_due) }} ETB</th></tr>
+  </table>
+</div>
+
+<h2>Deliveries</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+  <thead><tr><th>Delivered</th><th>Item</th><th class="right">Gross</th><th class="right">Commission</th><th class="right">Advances</th><th class="right">Net</th><th>Status</th><th>Due</th></tr></thead>
+  <tbody>
+  {% for p in st.payables %}
+    <tr>
+      <td>{{ p.delivered_at.strftime('%d-%b-%Y') }}</td>
+      <td>#{{ p.ship_item_id }}</td>
+      <td class="right">{{ "%.2f"|format(p.gross_amount) }}</td>
+      <td class="right">{{ "%.2f"|format(p.commission_deducted) }}{% if p.commission_prepaid %} (prepaid){% endif %}</td>
+      <td class="right">{{ "%.2f"|format(p.fuel_advance_deducted) }}</td>
+      <td class="right">{{ "%.2f"|format(p.net_amount) }}</td>
+      <td>{{ p.status.value }}</td>
+      <td>{{ p.due_at.strftime('%d-%b %H:%M') }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="8">No deliveries in this period.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Fuel advances</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+  <thead><tr><th>Requested</th><th>Item</th><th class="right">Requested</th><th class="right">Approved</th><th>Status</th></tr></thead>
+  <tbody>
+  {% for a in st.fuel_advances %}
+    <tr>
+      <td>{{ a.created_at.strftime('%d-%b-%Y') }}</td>
+      <td>#{{ a.ship_item_id }}</td>
+      <td class="right">{{ "%.2f"|format(a.requested_amount) }}</td>
+      <td class="right">{{ "%.2f"|format(a.approved_amount) if a.approved_amount is not none else "-" }}</td>
+      <td>{{ a.status.value }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="5">No fuel advances in this period.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+
+<h2>Payouts</h2>
+<table border="1" cellspacing="0" cellpadding="5">
+  <thead><tr><th>Date</th><th>Reference</th><th>Purpose</th><th>Method</th><th class="right">Amount</th><th>Status</th><th>Provider ref</th></tr></thead>
+  <tbody>
+  {% for po in st.payouts %}
+    <tr>
+      <td>{{ (po.sent_at or po.created_at).strftime('%d-%b-%Y') }}</td>
+      <td>{{ po.reference }}</td>
+      <td>{{ po.purpose.value | replace("_", " ") }}</td>
+      <td>{{ po.method.value | replace("_", " ") }}</td>
+      <td class="right">{{ "%.2f"|format(po.amount) }}</td>
+      <td>{{ po.status.value }}</td>
+      <td>{{ po.provider_reference or "-" }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7">No payouts in this period.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

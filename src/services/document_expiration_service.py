@@ -11,6 +11,16 @@ from src.domain.enums.document import DocumentStatusEnum
 # servie class for docuemtn expiration , process doucments only with expired at set (not null).
 class DocumentExpirationService:
     REJECTION_REASON= "Document expired by daily scheduler"
+
+    @staticmethod
+    def sync_compliance_calendar(db: Session) -> dict:
+        """Mirror document / GPS expiries into compliance_item (read-only on the sources). Never fails the expiry run."""
+        try:
+            from src.services.compliance_calendar_service import sync_from_sources
+            return sync_from_sources(db)
+        except Exception as exc:  # noqa: BLE001
+            db.rollback()
+            return {"error": str(exc)}
  
     @staticmethod
     def expire_documents(db:Session)->dict:
@@ -38,6 +48,7 @@ class DocumentExpirationService:
 
         return {
             "total_found": len(expired_docs),
+            "compliance_sync": DocumentExpirationService.sync_compliance_calendar(db),
             "expired_count": expired_count,
             "already_expired": len(expired_docs) - expired_count,
             "timestamp": datetime.now(timezone.utc).isoformat()

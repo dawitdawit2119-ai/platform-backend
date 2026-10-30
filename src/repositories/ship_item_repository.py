@@ -1,6 +1,6 @@
-from typing import Iterable, List, Optional
-from sqlalchemy import delete, select
-from src.models.models import Container, ShipItem, ShipItemContainer
+from typing import Iterable, List, Optional, Tuple
+from sqlalchemy import delete, func, select
+from src.models.models import Container, Ship, ShipItem, ShipItemContainer
 from src.repositories.base_repository import BaseRepository
 
 
@@ -47,7 +47,52 @@ class ShipItemRepository(BaseRepository[ShipItem]):
 
         return self._execute(action)
 
+    def paginated_list_for_shipper(
+        self,
+        organization_id: int,
+        ship_status,
+        page: int = 1,
+        per_page: int = 20,
+        ship_id: Optional[int] = None,
+    ) -> Tuple[List[ShipItem], int, int, int, int]:
+        """
+        Paginated ship items whose ship is owned by `organization_id` (shipper org)
+        and is in `ship_status`. Single query; scoping is done on Ship.organization_id.
+        """
+        page = max(page, 1)
+        per_page = min(max(per_page, 1), 100)
 
+        conditions = [
+            Ship.organization_id == organization_id,
+            Ship.status == ship_status,
+            Ship.deleted.is_(False),
+            ShipItem.deleted.is_(False),
+        ]
+        if ship_id is not None:
+            conditions.append(ShipItem.ship_id == ship_id)
+
+        stmt = (
+            select(ShipItem)
+            .join(Ship, Ship.id == ShipItem.ship_id)
+            .where(*conditions)
+            .order_by(ShipItem.ship_id.desc(), ShipItem.id.desc())
+            .offset((page - 1) * per_page)
+            .limit(per_page)
+        )
+        count_stmt = (
+            select(func.count(ShipItem.id))
+            .join(Ship, Ship.id == ShipItem.ship_id)
+            .where(*conditions)
+        )
+
+        def action():
+            items = list(self.db.scalars(stmt).all())
+            total = self.db.scalar(count_stmt) or 0
+            return items, total
+
+        items, total = self._execute(action)
+        pages = (total + per_page - 1) // per_page if total else 0
+        return items, total, page, per_page, pages
 
 
     def validate_containers_not_assignedBK( self, container_ids: List[int]) -> bool:

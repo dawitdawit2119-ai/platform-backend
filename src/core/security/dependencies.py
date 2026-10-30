@@ -4,9 +4,9 @@ from typing import Optional
 from sqlalchemy.orm import Session
 
 from src.core.db.session import get_db
-from src.core.security.jwt import decode_token
+from src.core.security.jwt import TOKEN_TYPE_ACCESS, decode_token
 from src.core.security.exceptions import InvalidTenantException
-from src.domain.enums.user import UserTypeEnum
+from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.core.app_logging import logger
 from src.models.models import User
 from src.repositories.user_repository import UserRepository
@@ -47,6 +47,14 @@ def get_current_user(
     try:
         payload = decode_token(token)
 
+        # Only access tokens may authenticate requests (a refresh token is not a bearer token)
+        if payload.get("type") != TOKEN_TYPE_ACCESS:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Authentication failed. The access token is invalid or has expired.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+
         # Extract and convert user ID from subject (sub)
         subject = payload.get("sub")
         if subject is None:
@@ -65,10 +73,11 @@ def get_current_user(
 
         # Fetch user from DB
         user = repo.get_user(id=user_id)
-        if not user:
+        if not user or user.deleted or user.status != UserStatusEnum.ACTIVE:
             raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="User does not exist.",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Please sign in again",
+                headers={"WWW-Authenticate": "Bearer"},
             )
 
         # Token issue time check (invalidate old token after update)

@@ -111,6 +111,23 @@ class ShipDocumentUpdate(BaseModel):
             )
         return self
 
+# CS review
+
+class ShipDocumentCSUpdateRequest(BaseModel):
+    status: DocumentStatusEnum = Field(..., description="approved or in_active (rejected)")
+    rejection_reason: Optional[str] = Field(
+        None,
+        max_length=500,
+        description="Reason for rejection, shown to the shipper",
+    )
+
+    @field_validator("status")
+    @classmethod
+    def status_must_be_review_outcome(cls, v: DocumentStatusEnum) -> DocumentStatusEnum:
+        if v not in (DocumentStatusEnum.APPROVED, DocumentStatusEnum.IN_ACTIVE):
+            raise ValueError("status must be 'approved' or 'in_active'")
+        return v
+
 # Response
 class ShipDocumentResponse(BaseModel):
     model_config = ConfigDict(extra="allow", from_attributes=True)

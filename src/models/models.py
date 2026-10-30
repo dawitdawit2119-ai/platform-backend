@@ -530,10 +530,13 @@ class Document(Base, AuditMixin, TenantMixin):
 class Otp(Base, AuditMixin):
     __tablename__ = "otp"
 
-    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    # HMAC-SHA256 hex digest of the code (see src/core/security/reset_codes.py), never the code itself
     code: Mapped[str] = mapped_column(String(250), nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class Captcha(Base, AuditMixin):
@@ -561,7 +564,52 @@ class Captcha(Base, AuditMixin):
         if include_solution:
             data["solution"] = self.solution
         return data
-    
+
+
+from sqlalchemy import Index  # noqa: E402  (local to the auth models below)
+
+
+class RefreshToken(Base, AuditMixin):
+    """Server-side record of every issued refresh token (rotation + reuse detection)."""
+    __tablename__ = "auth_refresh_token"
+
+    jti: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("user.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    family_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    replaced_by: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    user_agent: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+
+class LoginThrottle(Base, AuditMixin):
+    """Per-account failed login counter and temporary lockout, keyed by lower-cased email
+    (also for emails that have no account, so lockouts don't reveal which accounts exist)."""
+    __tablename__ = "auth_login_throttle"
+
+    email: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    failed_count: Mapped[int] = mapped_column(Integer, default=0, server_default="0", nullable=False)
+    last_failed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    locked_until: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class AuthAttempt(Base, AuditMixin):
+    """Append-only log of auth events used for sliding-window rate limits (per IP / per email)."""
+    __tablename__ = "auth_attempt"
+    __table_args__ = (
+        Index("ix_auth_attempt_action_ip_created", "action", "ip", "created_at"),
+        Index("ix_auth_attempt_action_identifier_created", "action", "identifier", "created_at"),
+    )
+
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    ip: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    identifier: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    success: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false", nullable=False)
+
 
 class AuditLog(Base, AuditMixin):
     __tablename__ = "audit_log"
@@ -585,3 +633,6 @@ class GPSClientState(Base, AuditMixin):
     last_query_time: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
 
     
+
+# Feature models (kept in their own modules)
+from src.models import pricing, finance, tracking, compliance, engagement  # noqa: E402,F401

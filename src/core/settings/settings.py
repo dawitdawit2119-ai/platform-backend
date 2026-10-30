@@ -1,7 +1,11 @@
+import sys
 from typing import List, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import field_validator, model_validator
 from src.core.settings.env import Environment
+
+DEFAULT_JWT_SECRET_KEY = "dev-secret-key"
+MIN_JWT_SECRET_KEY_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -15,7 +19,7 @@ class Settings(BaseSettings):
     db_port: int = 5321
     db_password: str = ""
     access_token_expire_minutes: int = 60
-    jwt_secret_key: str = "dev-secret-key"
+    jwt_secret_key: str = DEFAULT_JWT_SECRET_KEY
     jwt_algorithm: str = "HS256"
     s3_bucket_name: str = ""
     s3_region: str = ""
@@ -47,17 +51,33 @@ class Settings(BaseSettings):
             return []
         # Handle wildcard
         origins = [x.strip() for x in self.cors_origins.split(",") if x.strip()]
-        # If "*" is in the list, return empty list (will use allow_origin_regex instead)
+        # "*" is only honoured for LOCAL (see should_allow_all_origins); elsewhere it allows nothing
         if "*" in origins:
             return []
         return origins
     
     def should_allow_all_origins(self) -> bool:
-        """Check if CORS should allow all origins (wildcard)."""
-        if not self.cors_origins:
-            return False
-        origins = [x.strip() for x in self.cors_origins.split(",") if x.strip()]
-        return "*" in origins or self.env in (Environment.DEV, Environment.LOCAL)
+        """
+        Check if CORS should allow all origins (wildcard).
+        Only ever true for LOCAL: a wildcard origin with credentials lets any site
+        make authenticated requests. DEV/PROD must list origins in CORS_ORIGINS.
+        """
+        return self.env == Environment.LOCAL
+
+    @model_validator(mode="after")
+    def validate_jwt_secret_key(self) -> "Settings":
+        """Refuse to start outside LOCAL (and tests) with a default or weak JWT secret."""
+        if self.env == Environment.LOCAL or "pytest" in sys.modules:
+            return self
+        if (
+            self.jwt_secret_key == DEFAULT_JWT_SECRET_KEY
+            or len(self.jwt_secret_key) < MIN_JWT_SECRET_KEY_LENGTH
+        ):
+            raise ValueError(
+                f"JWT_SECRET_KEY must be set to a random value of at least "
+                f"{MIN_JWT_SECRET_KEY_LENGTH} characters when ENV={self.env.value}"
+            )
+        return self
     swagger_password: str
     swagger_username: str
     base_url: str

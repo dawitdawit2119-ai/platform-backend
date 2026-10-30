@@ -1,0 +1,49 @@
+{% extends "finance/_base.html" %}
+{% block content %}
+<div class="section two-col">
+  <div>
+    <p><strong>Invoice #:</strong> {{ invoice.invoice_number }}</p>
+    <p><strong>Status:</strong> {{ invoice.status.value | upper }}</p>
+    <p><strong>Issued:</strong> {{ invoice.issued_at.strftime('%d-%b-%Y') if invoice.issued_at else "draft" }}</p>
+    <p><strong>Due:</strong> {{ invoice.due_date.strftime('%d-%b-%Y') if invoice.due_date else "-" }}
+       {% if invoice.credit_days %}({{ invoice.credit_days }} days credit){% endif %}</p>
+    {% if invoice.period_start %}<p><strong>Period:</strong> {{ invoice.period_start }} to {{ invoice.period_end }}</p>{% endif %}
+  </div>
+  <div>
+    <p><strong>Bill to:</strong> {{ shipper.name }}</p>
+    <p>{{ shipper.email or "" }}</p>
+    <p>{{ shipper.phone or "" }}</p>
+  </div>
+</div>
+
+<table border="1" cellspacing="0" cellpadding="5">
+  <thead>
+    <tr><th>#</th><th>Description</th><th class="right">Amount</th><th class="right">VAT</th><th class="right">Total ({{ invoice.currency }})</th></tr>
+  </thead>
+  <tbody>
+  {% for l in invoice.lines %}
+    <tr>
+      <td>{{ loop.index }}</td>
+      <td>{{ l.description }}</td>
+      <td class="right">{{ "%.2f"|format(l.amount) }}</td>
+      <td class="right">{{ "%.2f"|format(l.vat) }}</td>
+      <td class="right">{{ "%.2f"|format(l.total) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+<br>
+<div class="totals-container">
+  <table border="1" cellspacing="0" cellpadding="5">
+    <tr><td>Subtotal</td><td class="right">{{ "%.2f"|format(invoice.subtotal) }}</td></tr>
+    <tr><td>VAT</td><td class="right">{{ "%.2f"|format(invoice.vat) }}</td></tr>
+    <tr><th>Total due</th><th class="right">{{ "%.2f"|format(invoice.amount) }} {{ invoice.currency }}</th></tr>
+  </table>
+  {% if invoice.status.value != "draft" %}
+  <div class="stamp-overlay"><img src="{{ stamp_path }}" alt="Company Stamp" class="invoice-stamp"></div>
+  {% endif %}
+</div>
+{% if invoice.status.value == "paid" %}
+<p><strong>Paid</strong> {{ invoice.paid_at.strftime('%d-%b-%Y') if invoice.paid_at else "" }} &mdash; ref {{ invoice.reference or "-" }}</p>
+{% endif %}
+{% endblock %}

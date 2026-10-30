@@ -26,7 +26,10 @@ class ShipItemDocumentRepository(BaseRepository[ShipItemDocument]):
         """
         stmt = (
             select(ShipItemDocument)
-            .where(ShipItemDocument.ship_item_id == ship_item_id)
+            .where(
+                ShipItemDocument.ship_item_id == ship_item_id,
+                ShipItemDocument.deleted.is_(False),
+            )
             .order_by(ShipItemDocument.created_at.desc())
             .limit(limit)
             .offset(offset)
@@ -62,7 +65,8 @@ class ShipItemDocumentRepository(BaseRepository[ShipItemDocument]):
             True if a matching document exists, False otherwise.
         """
         stmt = select(exists().where(
-            ShipItemDocument.ship_item_id == ship_item_id
+            ShipItemDocument.ship_item_id == ship_item_id,
+            ShipItemDocument.deleted.is_(False),
         ))
 
         # Handle container_id (NULL or specific value)

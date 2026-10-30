@@ -1,64 +1,79 @@
-import base64
-from datetime import UTC, datetime, timedelta, timezone
-import random
-import string
-import uuid
-from fastapi import APIRouter, Depends, Form, HTTPException, Response, status, Body, Cookie
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Optional
+
+from captcha.image import ImageCaptcha
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, Form, HTTPException, Query, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 from sqlalchemy.orm import Session
-from sqlalchemy import Tuple, select
+
 from src.api.schemas.auth import LoginRequest, ResetPassword, ResetPasswordRequest, ResetPasswordWithCode, UserMeResponse
 from src.api.schemas.captcha import CaptchaData
-from src.core.db.decorators import transactional, transactional_endpoint
+from src.core.app_logging import logger
 from src.core.db.session import get_db
+from src.core.security import refresh_tokens
 from src.core.security.captcha import generate_captcha_text, get_captcha, verify_captcha
+from src.core.security.cookies import REFRESH_COOKIE, clear_auth_cookies, set_auth_cookies
+from src.core.security.dependencies import get_current_user
+from src.core.security.jwt import access_token_expire_seconds, decode_token, TOKEN_TYPE_ACCESS
 from src.core.security.password import hash_password, verify_password
-from src.core.security.jwt import (
-    create_access_token,
-    create_refresh_token,
-    decode_token,
+from src.core.security.reset_codes import generate_reset_code, hash_reset_code, verify_reset_code
+from src.core.security.throttle import (
+    ACTION_LOGIN,
+    ACTION_RESET_CONFIRM,
+    ACTION_RESET_REQUEST,
+    check_account_lockout,
+    clear_login_failures,
+    count_attempts,
+    enforce_ip_failure_limit,
+    get_client_ip,
+    normalize_identifier,
+    record_attempt,
+    register_login_failure,
+    too_many_requests,
 )
+from src.core.settings.auth_settings import auth_settings
+from src.domain.enums.user import UserStatusEnum
 from src.email.service import EmailTemplateService
 from src.models.models import Otp, User
-from src.repositories.captcha_repository import CaptchaRepository
-from src.repositories.dependencies import get_repository
 from src.repositories.otp_repository import OtpRepository
 from src.repositories.user_repository import UserRepository
-from src.core.security.dependencies import get_current_user
-from src.core.settings.settings import settings
-from captcha.image import ImageCaptcha
 
 router = APIRouter()
 
-get_user_repo = get_repository(UserRepository)
-get_otp_repo = get_repository(OtpRepository)
+INVALID_CREDENTIALS = "Invalid credentials"
+INVALID_RESET_CODE = "Invalid or expired code"
+RESET_REQUEST_MESSAGE = (
+    "If an account with this email exists, a password reset code has been sent. Please check your email."
+)
 
-# class OtpRepository(BaseRepository[Otp]):
-
-@router.get("/captcha-test")
-@transactional_endpoint()
-def tesy(
-    repo: CaptchaRepository = Depends(get_repository(CaptchaRepository)),
-    repo_otp: OtpRepository = Depends(get_repository(OtpRepository))):
-    
-    #  user_id: Mapped[int] = mapped_column(Integer, nullable=False)
-    # code: Mapped[str] = mapped_column(String(250), nullable=False)
-    # expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    # used: Mapped[Optional[bool]] = mapped_column(Boolean, default=False, nullable=False)
-
-    new_otp = Otp(
-        user_id = 1,
-        code = "124578",
-        expires_at = datetime.now(UTC) + timedelta(seconds=1000),
-        used = False
-    )
-    # obj_in=repo_otp.model_to_dict(new_otp)
-    repo_otp.create(obj_in=repo_otp.model_to_dict(new_otp))
-    return repo.test_transaction()
+# Verified against when the email is unknown, so response time doesn't reveal which accounts exist.
+_DUMMY_PASSWORD_HASH = hash_password(secrets.token_urlsafe(16))
 
 
+def _is_legacy_hash(hashed: str) -> bool:
+    return len(hashed) == 64 and all(c in "0123456789abcdef" for c in hashed.lower())
+
+
+def _user_can_sign_in(user: Optional[User]) -> bool:
+    return bool(user) and not user.deleted and user.status == UserStatusEnum.ACTIVE
+
+
+def _token_response(user: User, access_token: str, refresh_token: Optional[str]) -> dict:
+    body = {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "expires_in": access_token_expire_seconds(),
+        "role": user.user_type.value,
+        "organization_id": user.organization_id,
+    }
+    if refresh_token:
+        body["refresh_token"] = refresh_token
+    return body
+
+
+# ---------------------------------------------------------------- captcha
 
 @router.get("/captcha", responses={
     200: {
@@ -66,12 +81,14 @@ def tesy(
         "description": "Returns a captcha image directly.",
     }
 })
-def get_captcha_image(captcha: CaptchaData = Depends(generate_captcha_text)):
-
+def get_captcha_image(
+    captcha: CaptchaData = Depends(generate_captcha_text),
+    db: Session = Depends(get_db),
+):
     """
     Generate a new CAPTCHA image and return it with a unique captcha_id
     """
-    captcha: CaptchaData = get_captcha(captcha_data=captcha)
+    captcha = get_captcha(captcha_data=captcha, db=db)
     image = ImageCaptcha(width=280, height=90)
     data = image.generate(captcha.captcha_text)
 
@@ -79,17 +96,20 @@ def get_captcha_image(captcha: CaptchaData = Depends(generate_captcha_text)):
 
 
 @router.post("/verify-captcha")
-def verify_captcha_solution(captcha_id: str = Form(...), captcha_solution: str = Form(...)):
+def verify_captcha_solution(
+    captcha_id: str = Form(...),
+    captcha_solution: str = Form(...),
+    db: Session = Depends(get_db),
+):
     """
-    Verify the CAPTCHA solution
+    Verify (and consume) the CAPTCHA solution. Raises 400 when wrong.
     """
-    is_valid: bool = verify_captcha(captcha_id=captcha_id, solution=captcha_solution)
-    if is_valid:
-        return {"success": True, "message": "CAPTCHA verified"}
-    
-    raise HTTPException(status_code=400, detail="Incorrect CAPTCHA")
+    verify_captcha(captcha_id=captcha_id, solution=captcha_solution, db=db)
+    return {"success": True, "message": "CAPTCHA verified"}
 
-# TODO REFACTOR TO USE BASE REPO
+
+# ---------------------------------------------------------------- login / logout / refresh
+
 @router.post(
     "/login",
     summary="Login",
@@ -97,165 +117,130 @@ def verify_captcha_solution(captcha_id: str = Form(...), captcha_solution: str =
 )
 def login(
     payload: LoginRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db),
 ):
-    
-    verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution)
+    ip = get_client_ip(request)
+    email_key = normalize_identifier(payload.email)
 
-    result = db.execute(
-        select(User).where(User.email == payload.email)
-    )
-    user = result.scalar_one_or_none()
-
-    if not user or not verify_password(payload.password, user.password):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid email or password",
-        )
-
-    if user.user_type.value != payload.role.value:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="User role mismatch",
-        )
-
-    access_token = create_access_token(
-        subject=str(user.id),
-        role=user.user_type.value,
-        organization_id=user.organization_id,
+    enforce_ip_failure_limit(
+        db,
+        action=ACTION_LOGIN,
+        ip=ip,
+        limit=auth_settings.login_ip_max_failed_attempts,
+        window_minutes=auth_settings.login_ip_window_minutes,
     )
 
-    refresh_token = create_refresh_token(
-        subject=str(user.id),
-        organization_id=user.organization_id,
-    )
+    try:
+        verify_captcha(captcha_id=payload.captcha_id, solution=payload.captcha_solution, db=db)
+    except HTTPException:
+        record_attempt(db, action=ACTION_LOGIN, ip=ip, identifier=email_key, success=False)
+        db.commit()
+        raise
 
-    # Set HttpOnly cookies (secure in production)
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=False,  # Set to False in local dev if not using HTTPS
-        samesite="lax",
-        max_age=60 * 60 * 24,
-    )
-    response.set_cookie(
-        key="refresh_token",
-        value=refresh_token,
-        httponly=True,
-        secure=False,  # Set to False in local dev if not using HTTPS
-        samesite="lax",
-        max_age=60 * 60 * 24 * 30,
-    )
+    check_account_lockout(db, email_key)
 
-    return {
-        "access_token": access_token,
-        "refresh_token": refresh_token,
-        "token_type": "bearer",
-        "expires_in": 60 * 60 * 24,
-        "role": user.user_type.value,
-        "organization_id": user.organization_id,
-        "role": user.user_type.value,
-        "organization_id": user.organization_id,
-    }
+    user = db.execute(select(User).where(User.email == payload.email)).scalar_one_or_none()
+    password_ok = verify_password(payload.password, user.password if user else _DUMMY_PASSWORD_HASH)
+
+    # Same 401 for unknown email, wrong password, role mismatch and disabled account.
+    # The role comes from the request and is compared generically, so every UserTypeEnum member works.
+    if not (
+        password_ok
+        and _user_can_sign_in(user)
+        and user.user_type.value == payload.role.value
+    ):
+        register_login_failure(db, email_key)
+        record_attempt(db, action=ACTION_LOGIN, ip=ip, identifier=email_key, success=False)
+        db.commit()
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+
+    if _is_legacy_hash(user.password):
+        user.password = hash_password(payload.password)  # upgrade legacy SHA256 hash to argon2
+
+    clear_login_failures(db, email_key)
+    record_attempt(db, action=ACTION_LOGIN, ip=ip, identifier=email_key, success=True)
+    tokens = refresh_tokens.issue_tokens(
+        db, user, user_agent=request.headers.get("user-agent"), ip=ip
+    )
+    db.commit()
+
+    set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
+    return _token_response(user, tokens.access_token, tokens.refresh_token)
+
 
 @router.post(
     "/logout",
     summary="Logout",
-    description="Clear authentication cookies and log out user",
+    description="Revoke the current refresh token (or all of the user's sessions with ?all=true) and clear cookies",
 )
-def logout(response: Response):
-    """
-    Logout the user by clearing the access_token and refresh_token cookies.
-    """
-    # Clear access_token cookie
-    response.delete_cookie(
-        key="access_token",
-        path="/",
-        samesite="lax",
-    )
-    
-    # Clear refresh_token cookie
-    response.delete_cookie(
-        key="refresh_token",
-        path="/",
-        samesite="lax",
-    )
-    
+def logout(
+    request: Request,
+    response: Response,
+    all_sessions: bool = Query(False, alias="all", description="Revoke every session of this user"),
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE),
+    access_token: Optional[str] = Cookie(None, alias="access_token"),
+    db: Session = Depends(get_db),
+):
+    row = refresh_tokens.revoke_by_token(db, refresh_token, reason="logout")
+
+    if all_sessions:
+        user_id: Optional[int] = row.user_id if row else None
+        if user_id is None:
+            # Fall back to the access token (header or cookie) to identify the user.
+            auth = request.headers.get("authorization", "")
+            token = auth[7:] if auth.lower().startswith("bearer ") else access_token
+            if token:
+                try:
+                    claims = decode_token(token)
+                    if claims.get("type") == TOKEN_TYPE_ACCESS:
+                        user_id = int(claims["sub"])
+                except Exception:
+                    user_id = None
+        if user_id is not None:
+            refresh_tokens.revoke_all_for_user(db, user_id, reason="logout_all")
+            user = db.get(User, user_id)
+            if user:
+                user.updated_at = datetime.now(UTC)  # also kills outstanding access tokens
+
+    db.commit()
+    clear_auth_cookies(response)
     return {"message": "Successfully logged out"}
 
 
 @router.post(
     "/refresh",
     summary="Refresh access token",
-    description="Uses refresh_token cookie to generate a new access_token",
+    description="Uses the refresh_token cookie to issue a new access_token and a rotated refresh_token",
 )
 def refresh_token_endpoint(
+    request: Request,
     response: Response,
-    refresh_token: Optional[str] = Cookie(None),
+    refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE),
     db: Session = Depends(get_db),
 ):
-    """
-    Refresh the access token using the refresh_token cookie.
-    Returns a new access_token as an HttpOnly cookie.
-    """
     if not refresh_token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh token not found",
         )
 
-    try:
-        payload = decode_token(refresh_token)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
-        )
-
-    if payload.get("type") != "refresh":
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid refresh token",
-        )
-
-    result = db.execute(
-        select(User).where(User.id == int(payload["sub"]))
+    user, tokens = refresh_tokens.rotate(
+        db,
+        refresh_token,
+        user_agent=request.headers.get("user-agent"),
+        ip=get_client_ip(request),
     )
-    user = result.scalar_one_or_none()
+    db.commit()
 
-    if not user:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User no longer exists",
-        )
+    set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
+    body = _token_response(user, tokens.access_token, None)
+    body["message"] = "Token refreshed successfully"
+    return body
 
-    access_token = create_access_token(
-        subject=str(user.id),
-        role=user.user_type.value,
-        organization_id=user.organization_id,
-    )
 
-    response.set_cookie(
-        key="access_token",
-        value=access_token,
-        httponly=True,
-        secure=True,
-        samesite="lax",
-        max_age=60 * 60 * 24,
-    )
-
-    return {
-        "message": "Token refreshed successfully",
-        "token_type": "bearer",
-        "expires_in": 60 * 60 * 24,
-        "role": user.user_type.value,
-        "organization_id": user.organization_id,
-        "role": user.user_type.value,
-        "organization_id": user.organization_id,
-    }
-
+# ---------------------------------------------------------------- me
 
 def get_user_repo_for_me(
     current_user_payload: dict = Depends(get_current_user),
@@ -281,87 +266,148 @@ def get_me(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="User not found or does not belong to your organization",
-        )    
+        )
+
+
+# ---------------------------------------------------------------- password change / reset
 
 @router.post("/password-reset")
 def password_reset(
     req: ResetPassword,
+    request: Request,
+    response: Response,
     current_user_payload: dict = Depends(get_current_user),
-    repo: UserRepository = Depends(get_user_repo)
-    ):
-    
+    db: Session = Depends(get_db),
+):
+    """Change password while signed in. Revokes every other session and issues fresh tokens."""
     user_id = int(current_user_payload["sub"])
-    user = repo.get_user(id=user_id)
+    user = db.get(User, user_id)
     if not user:
         raise HTTPException(status_code=403, detail="User not found")
-    
+
     if not verify_password(req.current_password, user.password):
         raise HTTPException(status_code=403, detail="Unauthorized incorrect old password")
-    
+
     user.password = hash_password(req.new_password)
-    repo.commit()
+    user.updated_at = datetime.now(UTC)
+    refresh_tokens.revoke_all_for_user(db, user.id, reason="password_change")
+    tokens = refresh_tokens.issue_tokens(
+        db, user, user_agent=request.headers.get("user-agent"), ip=get_client_ip(request)
+    )
+    db.commit()
 
-    return {"message": "Password reset successfully"}
+    set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
+    body = _token_response(user, tokens.access_token, tokens.refresh_token)
+    body["message"] = "Password reset successfully"
+    return body
 
 
-def generate_otp_code()-> str:
-    length = 6  # desired OTP length
-    chars = string.ascii_uppercase + string.digits  # A-Z and 0-9 only
+def _send_reset_email(to_email: str, user_name: str, code: str, validity_minutes: int) -> None:
+    try:
+        EmailTemplateService.send_password_reset(
+            to_email=to_email,
+            user_name=user_name,
+            reset_code=code,
+            validity_minutes=validity_minutes,
+        )
+    except Exception:
+        logger.exception("Failed to send password reset email")
 
-    otp = ''.join(random.choices(chars, k=length))
-
-    return otp
 
 @router.post("/password-reset/request")
 def request_password_reset(
     req: ResetPasswordRequest,
-    repo: UserRepository = Depends(get_user_repo),
-    repo_otp : OtpRepository = Depends(get_otp_repo)    
-    ):
-    
-    user = repo.get_by_email(email=req.email)
-    if not user:
-        raise HTTPException(status_code=404, detail="No user with this email")
+    request: Request,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+):
+    """Always answers 200 with the same message, whether or not the account exists."""
+    ip = get_client_ip(request)
+    email_key = normalize_identifier(req.email)
+    hour = timedelta(hours=1)
 
-    otp_code = generate_otp_code()
-    expires_at = datetime.now(UTC) + timedelta(
-        minutes=settings.otp_validity_minutes
+    if ip and count_attempts(db, action=ACTION_RESET_REQUEST, window=hour, ip=ip) >= auth_settings.reset_request_max_per_ip_per_hour:
+        raise too_many_requests(hour.total_seconds())
+
+    over_email_limit = (
+        count_attempts(db, action=ACTION_RESET_REQUEST, window=hour, identifier=email_key)
+        >= auth_settings.reset_request_max_per_email_per_hour
     )
-    new_otp = Otp(
-        user_id=user.id,
-        code=otp_code,
-        expires_at=expires_at
-    )
-    repo_otp.create(
-        obj_in=repo_otp.model_to_dict(new_otp)
-    )
+    record_attempt(db, action=ACTION_RESET_REQUEST, ip=ip, identifier=email_key, success=not over_email_limit)
 
-    EmailTemplateService.send_password_reset(
-        to_email= user.email,
-          user_name=user.first_name+" "+user.last_name,
-          reset_code=otp_code)
-    
-    return {"message": "Password reset code sent please check your email"}
+    user = None if over_email_limit else db.execute(
+        select(User).where(User.email == req.email)
+    ).scalar_one_or_none()
 
+    if _user_can_sign_in(user):
+        otp_repo = OtpRepository(db=db, organization_id=None, tenant_enabled=False)
+        otp_repo.invalidate_unused_for_user(user.id)
+        code = generate_reset_code()
+        db.add(Otp(
+            user_id=user.id,
+            code=hash_reset_code(user.id, code),
+            expires_at=datetime.now(UTC) + timedelta(minutes=auth_settings.reset_code_ttl_minutes),
+            used=False,
+            attempts=0,
+        ))
+        db.commit()
+        user_name = " ".join(p for p in (user.first_name, user.last_name) if p) or user.username
+        background_tasks.add_task(
+            _send_reset_email, user.email, user_name, code, auth_settings.reset_code_ttl_minutes
+        )
+    else:
+        db.commit()
 
+    return {"message": RESET_REQUEST_MESSAGE}
 
 
 @router.post("/password-reset/confirm")
 def reset_password_with_code(
     req: ResetPasswordWithCode,
-    repo: UserRepository = Depends(get_user_repo),
-    repo_otp : OtpRepository = Depends(get_otp_repo)
+    request: Request,
+    db: Session = Depends(get_db),
 ):
+    ip = get_client_ip(request)
+    email_key = normalize_identifier(req.email)
 
-    reset_entry: Otp = repo_otp.get_code(code=req.code)
-    if not reset_entry:
-        raise HTTPException(status_code=400, detail="Invalid or expired code")
-    user: User = repo.get_user(id=reset_entry.user_id)
-    if not user:
-        raise HTTPException(status_code=404, detail="User does not exist")
+    enforce_ip_failure_limit(
+        db,
+        action=ACTION_RESET_CONFIRM,
+        ip=ip,
+        limit=auth_settings.reset_confirm_ip_max_failed_attempts,
+        window_minutes=auth_settings.reset_confirm_ip_window_minutes,
+    )
+
+    def fail() -> HTTPException:
+        record_attempt(db, action=ACTION_RESET_CONFIRM, ip=ip, identifier=email_key, success=False)
+        db.commit()
+        return HTTPException(status_code=400, detail=INVALID_RESET_CODE)
+
+    user = db.execute(select(User).where(User.email == req.email)).scalar_one_or_none()
+    if not _user_can_sign_in(user):
+        raise fail()
+
+    otp_repo = OtpRepository(db=db, organization_id=None, tenant_enabled=False)
+    entry = otp_repo.get_active_for_user_for_update(user.id)
+    if entry is None:
+        raise fail()
+
+    now = datetime.now(UTC)
+    if not verify_reset_code(user.id, req.code, entry.code):
+        entry.attempts = (entry.attempts or 0) + 1
+        if entry.attempts >= auth_settings.reset_code_max_attempts:
+            entry.used = True
+            entry.used_at = now
+        raise fail()
 
     user.password = hash_password(req.new_password)
-    reset_entry.used = True
-    repo.commit()
+    user.updated_at = now  # existing access/refresh tokens (iat < updated_at) stop working
+    entry.used = True
+    entry.used_at = now
+    otp_repo.invalidate_unused_for_user(user.id)
+    refresh_tokens.revoke_all_for_user(db, user.id, reason="password_reset")
+    clear_login_failures(db, email_key)
+    record_attempt(db, action=ACTION_RESET_CONFIRM, ip=ip, identifier=email_key, success=True)
+    db.commit()
 
     return {"message": "Password reset successfully"}

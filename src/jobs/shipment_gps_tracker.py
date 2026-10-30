@@ -104,6 +104,32 @@ class ShipmentGpsTracker(Job):
                     location_repo.bulk_insert(locations)
                     logger.info(f"Inserted {len(locations)} location logs")
 
+        def tracking_job() -> List[dict]:
+            # Geofence milestones, alerts and ETAs for the new points. Runs even when this poll
+            # returned nothing (stops / late checks advance with time). Separate session and
+            # transaction: a failure here never loses the inserted locations.
+            from src.core.db.session import SessionLocal
+            from src.services.tracking.pipeline import process_new_locations
+            with SessionLocal() as db:
+                try:
+                    return process_new_locations(db)
+                except Exception as exc:
+                    db.rollback()
+                    logger.exception(f"Tracking pipeline failed: {exc}")
+                    return []
+
         # Run synchronous DB/GPS logic in a worker thread
-        await asyncio.to_thread(sync_job)
+        try:
+            await asyncio.to_thread(sync_job)
+        finally:
+            messages = await asyncio.to_thread(tracking_job)
+
+        if messages:
+            from src.aws_sqs_client.sqs_client import SQSClient
+            try:
+                async with SQSClient() as sqs_client:
+                    for message in messages:
+                        await sqs_client.publish_message(message_body=message)
+            except Exception as exc:
+                logger.error(f"Failed to publish {len(messages)} tracking notifications: {exc}")
 
