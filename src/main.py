@@ -306,7 +306,8 @@ if settings.env == Environment.LOCAL and settings.should_allow_all_origins():
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+        # Headers the frontend must read: captcha id, throttling, download filenames, bank batch checks
+        expose_headers=["X-Captcha-Id", "Retry-After", "Content-Disposition", "X-Batch-Sha256", "X-Download-Count"],
     )
 else:
     # For production, use specific allowed origins
@@ -316,7 +317,8 @@ else:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Captcha-Id"],  # Expose custom header for CAPTCHA
+        # Headers the frontend must read: captcha id, throttling, download filenames, bank batch checks
+        expose_headers=["X-Captcha-Id", "Retry-After", "Content-Disposition", "X-Batch-Sha256", "X-Download-Count"],
     )
 
 

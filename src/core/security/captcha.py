@@ -5,6 +5,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
+from src.core.exceptions import CustomHTTPException
 from sqlalchemy import insert
 from sqlalchemy.orm import Session
 
@@ -57,12 +58,12 @@ def verify_captcha(captcha_id: str, solution: str, db: Session) -> bool:
     db.commit()
 
     if not captcha:
-        raise HTTPException(status_code=400, detail="Invalid CAPTCHA ID")
+        raise CustomHTTPException(400, "Invalid CAPTCHA ID", code="CAPTCHA_INVALID")
 
     if captcha.expires_at <= datetime.now(UTC):
-        raise HTTPException(status_code=400, detail="CAPTCHA expired")
+        raise CustomHTTPException(400, "CAPTCHA expired", code="CAPTCHA_EXPIRED")
 
     if not hmac.compare_digest((solution or "").strip().upper().encode(), captcha.solution.upper().encode()):
-        raise HTTPException(status_code=400, detail="Incorrect CAPTCHA")
+        raise CustomHTTPException(400, "Incorrect CAPTCHA", code="CAPTCHA_INCORRECT")
 
     return True

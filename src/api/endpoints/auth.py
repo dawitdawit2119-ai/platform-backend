@@ -156,7 +156,7 @@ def login(
         register_login_failure(db, email_key)
         record_attempt(db, action=ACTION_LOGIN, ip=ip, identifier=email_key, success=False)
         db.commit()
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=INVALID_CREDENTIALS)
+        raise CustomHTTPException(status.HTTP_401_UNAUTHORIZED, INVALID_CREDENTIALS, code="INVALID_CREDENTIALS")
 
     if _is_legacy_hash(user.password):
         user.password = hash_password(payload.password)  # upgrade legacy SHA256 hash to argon2
@@ -203,8 +203,12 @@ def logout(
     all_sessions: bool = Query(False, alias="all", description="Revoke every session of this user"),
     refresh_token: Optional[str] = Cookie(None, alias=REFRESH_COOKIE),
     access_token: Optional[str] = Cookie(None, alias="access_token"),
+    payload: Optional[RefreshTokenBody] = Body(None),
     db: Session = Depends(get_db),
 ):
+    # Native clients send the refresh token in the body instead of the cookie
+    if payload is not None and payload.refresh_token:
+        refresh_token = payload.refresh_token
     row = refresh_tokens.revoke_by_token(db, refresh_token, reason="logout")
 
     if all_sessions:
@@ -246,8 +250,9 @@ def refresh_token_endpoint(
     payload: Optional[RefreshTokenBody] = Body(None),
     db: Session = Depends(get_db),
 ):
-    # Native (Capacitor) clients can't rely on cookies; they send the token in the body
-    from_body = not refresh_token and payload is not None and bool(payload.refresh_token)
+    # Native (Capacitor) clients can't rely on cookies; they send the token in the body.
+    # A body token wins over a cookie so the client's stored token never goes stale.
+    from_body = payload is not None and bool(payload.refresh_token)
     if from_body:
         refresh_token = payload.refresh_token
 

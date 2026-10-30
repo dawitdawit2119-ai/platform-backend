@@ -29,8 +29,9 @@ class CustomHTTPException(HTTPException):
         status_code: int,
         message: str,
         code: str = "CUSTOM_ERROR",
+        headers: dict | None = None,
     ):
-        super().__init__(status_code=status_code)
+        super().__init__(status_code=status_code, headers=headers)
         self.message = message
         self.code = code
 
@@ -54,9 +55,11 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         status_code=exc.status_code,
         content=error_response(
             message=str(exc.detail),
-            code="HTTP_EXCEPTION",
+            code=getattr(exc, "code", None) or "HTTP_EXCEPTION",
             status_code=exc.status_code,
         ),
+        # Keep headers such as Retry-After (429) and WWW-Authenticate (401)
+        headers=getattr(exc, "headers", None),
     )
 
 
@@ -94,6 +97,7 @@ async def custom_exception_handler(request: Request, exc: CustomHTTPException):
             code=exc.code,
             status_code=exc.status_code,
         ),
+        headers=getattr(exc, "headers", None),
     )
 
 

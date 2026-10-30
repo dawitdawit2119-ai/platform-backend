@@ -22,7 +22,7 @@ class OnboardingSettings(BaseSettings):
     frontend_base_url: str = ""
     verify_email_path: str = "/onboarding/verify-email?token={token}"
     accept_invite_path: str = "/onboarding/accept-invite?token={token}"
-    login_path: str = "/login"
+    login_path: str = "/sign-in"
 
     # Throttles
     signup_max_per_ip_per_hour: int = 10
