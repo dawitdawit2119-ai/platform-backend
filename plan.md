@@ -111,7 +111,23 @@ Before going live:
 
 Not built yet: real payout provider integrations, turning a confirmed Telegram POD photo into a document, phone verification by OTP, deferred (instead of skipped) quiet-hours SMS, "GPS offline" alert, email outbox.
 
-## 7. Open questions
+## 7. Phase 3 and the shipper app (2026-10-31)
+
+Backend (branch `feature/marketplace-platform`, migration `4d2e1b8f6c53`): driver app (phone + SMS code), self sign-up with KYC review and an approval gate, payout accounts and rails (Telebirr B2C / CBE Birr pending official specs, bank batch files), incidents and claims, shipment templates, dashboards, SQS outbox, deferred quiet-hours SMS, phone verification, Telegram POD → document, GPS-offline alerts.
+
+Shipper app (repo `shipper`, branch `feature/marketplace-features`): auth fixes (token key bug, shared refresh incl. native), sign-up and onboarding, all new shipment features, finance, demurrage, customs, document vault, claims, ratings, settings, dashboard home. Type check and ESLint pass; not yet run against a backend.
+
+Deployment settings:
+- Public tracking lives on the **marketing website**: set backend `PUBLIC_BASE_URL` and shipper `NEXT_PUBLIC_PUBLIC_BASE_URL` to it, and add the marketing domain to `CORS_ORIGINS` (it calls `/api/v1/track/{tn}` and `/api/v1/track/{tn}/timeline`).
+- Secrets Manager: `CORS_ALLOWED_ORIGINS` now maps to `CORS_ORIGINS` (it was silently ignored before). New secret keys are listed in `src/load_secrets.py`.
+- Schedule `dispatch_outbox` (1 min), `flush_deferred_notifications` (15 min), `reconcile_payouts` (15 min) in addition to the jobs in section 6.
+
+Known gaps:
+- 100 translation keys were already missing in am/so/ti/om before this work (rejected-items tab, upload modal, some document types); so/ti/om text added in this round needs native review.
+- Shipper "proof of payment" upload uses a `proof_of_payment` document type the backend doesn't have (likely on another backend branch).
+- Small API improvements requested by the frontend: tracking numbers on invoice lines, container numbers in `containers_missing_free_time`, download URLs in the document vault listing, multi-status ship filter.
+
+## 8. Open questions
 
 - Is CS meant to review and approve the Bill of Lading and Packing List, or is auto-approval intended?
 - When a shipper accepts only some ship items, what should happen to the remaining containers: re-price, return to `created`, or cancel?
