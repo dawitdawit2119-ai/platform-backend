@@ -18,6 +18,7 @@ ALERT_EVENT = {
     TruckAlertTypeEnum.UNUSUAL_STOP: NotificationEvent.UNUSUAL_STOP,
     TruckAlertTypeEnum.NIGHT_STOP: NotificationEvent.UNUSUAL_STOP,
     TruckAlertTypeEnum.LATE: NotificationEvent.SHIP_LATE,
+    TruckAlertTypeEnum.GPS_OFFLINE: NotificationEvent.GPS_OFFLINE,
 }
 
 
@@ -35,6 +36,7 @@ class ActiveItem:
     delivery_date: Optional[datetime]
     origin: Any
     destination: Any
+    plate_number: Optional[str] = None
 
 
 @dataclass
@@ -129,7 +131,7 @@ def resolve_all_open_for_item(db: Session, ship_item_id: int, at: datetime) -> N
 
 
 def alert_notification(item: ActiveItem, alert_type: TruckAlertTypeEnum, alert_id: int, context: Dict[str, Any]) -> List[dict]:
-    """Deviation / stops -> transporter org; late -> shipper org + transporter org."""
+    """Deviation / stops / GPS offline -> transporter org; late -> shipper org + transporter org."""
     event = ALERT_EVENT[alert_type]
     if alert_type == TruckAlertTypeEnum.LATE:
         recipients = [{"organization_id": item.shipper_org_id}, {"organization_id": item.transporter_id}]
@@ -142,6 +144,7 @@ def alert_notification(item: ActiveItem, alert_type: TruckAlertTypeEnum, alert_i
         "ship_item_id": item.ship_item_id,
         "tracking_number": item.tracking_number,
         "truck_id": item.truck_id,
+        "plate_number": item.plate_number,
         **context,
     }
     return [build_notification_message(event, recipients, ctx)]

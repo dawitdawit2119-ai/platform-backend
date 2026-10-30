@@ -44,6 +44,26 @@ class NotificationSettings(BaseSettings):
     notification_max_attempts: int = 5
     notification_quiet_hours_timezone: str = "Africa/Addis_Ababa"
 
+    # Non-urgent SMS planned in quiet hours is deferred, then sent by flush_deferred_notifications
+    notification_deferred_max_age_hours: int = 24   # older deferred deliveries are dropped
+    notification_deferred_batch_size: int = 200
+
+    # ---- Phone verification (OTP) -----------------------------------------
+    phone_otp_secret: str = ""                 # HMAC key; empty -> falls back to JWT_SECRET_KEY
+    phone_otp_ttl_minutes: int = 10
+    phone_otp_max_attempts: int = 5
+    phone_otp_resend_cooldown_seconds: int = 60
+    phone_otp_max_sends_per_hour: int = 5
+
+    # ---- Telegram POD -> document -------------------------------------------
+    telegram_pod_max_bytes: int = 15 * 1024 * 1024
+
+    # ---- SQS outbox (dispatch_outbox job) ------------------------------------
+    outbox_batch_size: int = 100
+    outbox_max_attempts: int = 10
+    outbox_backoff_base_seconds: int = 30      # 30s, 60s, 120s, ... capped below
+    outbox_backoff_max_seconds: int = 3600
+
     # ---- Tracking links --------------------------------------------------
     public_base_url: str = "http://localhost:3000"  # frontend that serves /track/{tracking_number}
     tracking_share_max_per_ship_per_day: int = 5
@@ -83,6 +103,13 @@ class NotificationSettings(BaseSettings):
         if not self.telegram_bot_username:
             return None
         return f"https://t.me/{self.telegram_bot_username.lstrip('@')}?start={code}"
+
+    def effective_phone_otp_secret(self) -> str:
+        if self.phone_otp_secret:
+            return self.phone_otp_secret
+        from src.core.settings.settings import settings
+
+        return settings.jwt_secret_key
 
     def tracking_url(self, tracking_number: str) -> str:
         return f"{self.public_base_url.rstrip('/')}/track/{tracking_number}"

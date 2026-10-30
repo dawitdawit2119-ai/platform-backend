@@ -1264,7 +1264,8 @@ async def confirm_manual_payment_by_cs(
     # Mark paid + start ship items + sync ship status in one transaction
     with unit_of_work(repo, ship_repo, ship_item_repo):
         fulfillment_service = PaymentFulfillmentService(repo, ship_item_repo, ship_repo)
-        if not fulfillment_service.fulfill(payment):
+        fulfillment = fulfillment_service.fulfill(payment)
+        if not fulfillment:
             # Lost a race with another confirmation (row is locked, re-checked)
             raise CustomHTTPException(
                 status.HTTP_409_CONFLICT,
@@ -1273,6 +1274,11 @@ async def confirm_manual_payment_by_cs(
             )
         email_messages = build_payment_paid_email_messages(payment)
 
-    # Transporter paid email + shipper transporter-moving email, after commit
-    for message in email_messages:
-        await sqs_client.publish_message(message_body=message)
+    # Transporter paid email + shipper transporter-moving email, after commit.
+    # A failed SQS publish lands in the outbox (dispatch_outbox job) instead of being lost.
+    from src.notifications.hooks import on_ship_status_changes
+    from src.notifications.outbox import publish_many_or_enqueue
+
+    await publish_many_or_enqueue(sqs_client, repo.db, email_messages)
+    # ACCEPTED_BY_SHIPPER -> ALLOCATED / READY_FOR_PICKUP (never raises)
+    await on_ship_status_changes(fulfillment.status_changes, sqs_client=sqs_client)

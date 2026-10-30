@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import EmailStr
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List, Optional,Annotated
 
@@ -259,7 +260,19 @@ async def update_document(
     )
 
 
-    if repo_document.hasApprovedDocumentType(document_type=document.document_type, entity_type=document.entity_type):
+    # An approved document can't be swapped. A pending or rejected (in_active) one can be replaced,
+    # unless another approved/pending document of the same type exists (the document itself doesn't count).
+    other_active = repo_document.db.scalar(
+        select(func.count(Document.id)).where(
+            Document.organization_id == organization_id,
+            Document.id != document.id,
+            Document.document_type == document.document_type,
+            Document.entity_type == document.entity_type,
+            Document.deleted.is_(False),
+            Document.status.in_([DocumentStatusEnum.APPROVED, DocumentStatusEnum.PENDING]),
+        )
+    ) or 0
+    if document.status == DocumentStatusEnum.APPROVED or other_active:
         raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="A document of this type already exists and is either approved or pending.",
@@ -270,6 +283,7 @@ async def update_document(
         file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
         document.file_ext = file_ext
+        document.rejection_reason = None  # a new file is a new submission for CS review
 
     # Re-evaluate status if file updated
     if file:

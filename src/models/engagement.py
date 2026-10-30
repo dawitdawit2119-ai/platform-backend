@@ -19,6 +19,7 @@ from sqlalchemy import (
     SmallInteger,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
@@ -32,6 +33,7 @@ from src.domain.enums.engagement import (
     RaterRoleEnum,
     TelegramUploadStatusEnum,
 )
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.models.models import AuditMixin, TenantMixin
 
 
@@ -63,6 +65,12 @@ class ContactPreference(Base, AuditMixin):
     )
 
     phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)  # E.164, overrides user/driver phone
+    # A phone entered here is only used for SMS once verified by OTP (src/notifications/phone_verification.py).
+    # server_default true: rows (phones) that existed before phone verification are treated as verified.
+    phone_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
+    phone_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     telegram_chat_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
     language: Mapped[NotificationLanguageEnum] = mapped_column(
         SAEnum(NotificationLanguageEnum, native_enum=False, length=20),
@@ -130,7 +138,8 @@ class TelegramUpload(Base, AuditMixin, TenantMixin):
     """
     POD candidate sent by a driver (photo + caption `/pod <ship_item_id>`).
     organization_id = transporter organization of the ship item. Never turned into a
-    ShipItemDocument automatically: the transporter / CS confirms it.
+    ShipItemDocument automatically: when the transporter / CS confirms it, the file is copied
+    to S3 and a ShipItemDocument is created (src/notifications/telegram_pod.py).
     """
     __tablename__ = "telegram_upload"
 
@@ -153,6 +162,15 @@ class TelegramUpload(Base, AuditMixin, TenantMixin):
     reviewed_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
     reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    # What the confirmed file becomes (caption `/pod <id> cid|podd`, or the reviewer's choice); NULL = proof of delivery
+    document_type: Mapped[Optional[ShipItemDocumentTypeEnum]] = mapped_column(
+        SAEnum(ShipItemDocumentTypeEnum, native_enum=False, length=50), nullable=True
+    )
+    container_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("container.id"), nullable=True)
+    # The ShipItemDocument created when the upload was confirmed (idempotency: set once)
+    ship_item_document_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("ship_item_document.id"), nullable=True, unique=True
+    )
 
 
 class TrackingShare(Base, AuditMixin):

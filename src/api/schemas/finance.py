@@ -4,11 +4,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.api.schemas.generic import PaginatedResponse
 from src.domain.enums.finance import (
+    BankBatchFormatEnum,
     BillingCycleEnum,
+    EthiopianBankEnum,
+    PayoutAccountStatusEnum,
     FuelAdvanceStatusEnum,
     InvoiceLineTypeEnum,
     PayableStatusEnum,
@@ -114,6 +117,7 @@ class PayableResponse(_ORM):
     commission_payment_id: Optional[int]
     commission_deducted: Money
     fuel_advance_deducted: Money
+    claim_deducted: Money = Decimal("0.00")
     net_amount: Money
     status: PayableStatusEnum
     delivered_at: datetime
@@ -136,11 +140,24 @@ class HoldRequest(BaseModel):
 # ---------------------------------------------------------------------------
 # Payouts
 # ---------------------------------------------------------------------------
-class PayoutCreate(BaseModel):
+class _PayoutTargetFields(BaseModel):
+    provider: Optional[str] = Field(
+        None, description="manual | mock | bank_file | telebirr | cbe_birr; default FINANCE_PAYOUT_PROVIDER_<METHOD>"
+    )
+    payout_account_id: Optional[int] = Field(
+        None, description="A specific VERIFIED account of the transporter; default: its default account"
+    )
+    destination: Optional[Dict[str, Any]] = Field(
+        None,
+        description="CS override instead of the verified account: {account_holder_name, bank_code, account_number} "
+                    "or {account_holder_name, phone}. Requires destination_note.",
+    )
+    destination_note: Optional[str] = Field(None, max_length=500, description="Audit note for a destination override")
+
+
+class PayoutCreate(_PayoutTargetFields):
     payable_ids: List[int] = Field(..., min_length=1, max_length=500)
-    method: PayoutMethodEnum
-    provider: Optional[str] = Field(None, description="manual | mock; default FINANCE_PAYOUT_PROVIDER")
-    destination: Optional[Dict[str, Any]] = Field(None, description="Account / phone details for the transfer")
+    method: Optional[PayoutMethodEnum] = Field(None, description="None = method of the transporter's default account")
 
 
 class PayoutMarkSent(BaseModel):
@@ -149,6 +166,9 @@ class PayoutMarkSent(BaseModel):
 
 class PayoutMarkFailed(BaseModel):
     reason: str = Field(..., min_length=1, max_length=500)
+    confirm_not_paid: bool = Field(
+        False, description="Required for a PROCESSING payout: you confirmed with the provider/bank no money left"
+    )
 
 
 class PayoutResponse(_ORM):
@@ -162,14 +182,28 @@ class PayoutResponse(_ORM):
     method: PayoutMethodEnum
     provider: str
     provider_reference: Optional[str]
-    destination: Optional[Dict[str, Any]]
+    destination: Optional[Dict[str, Any]]  # always masked
     status: PayoutStatusEnum
     failure_reason: Optional[str]
     sent_at: Optional[datetime]
     failed_at: Optional[datetime]
     covered_payable_ids: Optional[List[int]]
     fuel_advance_id: Optional[int]
+    payout_account_id: Optional[int] = None
+    destination_override_note: Optional[str] = None
+    provider_status: Optional[str] = None
+    processing_started_at: Optional[datetime] = None
+    submit_attempts: int = 0
+    last_status_check_at: Optional[datetime] = None
+    bank_batch_id: Optional[int] = None
     created_at: datetime
+
+    @field_validator("destination", mode="after")
+    @classmethod
+    def _mask(cls, value):
+        from src.services.payout_account_service import mask_destination
+
+        return mask_destination(value)
 
 
 class PayoutPaginatedResponse(PaginatedResponse):
@@ -193,10 +227,8 @@ class FuelAdvanceReject(BaseModel):
     reason: str = Field(..., min_length=1, max_length=500)
 
 
-class FuelAdvanceDisburse(BaseModel):
-    method: PayoutMethodEnum
-    provider: Optional[str] = None
-    destination: Optional[Dict[str, Any]] = None
+class FuelAdvanceDisburse(_PayoutTargetFields):
+    method: Optional[PayoutMethodEnum] = Field(None, description="None = method of the transporter's default account")
 
 
 class FuelAdvanceResponse(_ORM):
@@ -238,6 +270,19 @@ class FuelAdvanceAllowanceResponse(BaseModel):
 # ---------------------------------------------------------------------------
 # Statement
 # ---------------------------------------------------------------------------
+class NextPayoutEstimate(BaseModel):
+    estimated_amount: Money
+    currency: str
+    payable_count: int
+    estimated_pay_by: Optional[datetime]
+    on_hold_count: int
+    on_hold_amount: Money
+    in_flight_count: int
+    in_flight_amount: Money
+    default_account: Optional[Dict[str, Any]]  # masked
+    notes: List[str] = []
+
+
 class StatementResponse(BaseModel):
     transporter_id: int
     date_from: Optional[datetime]
@@ -246,6 +291,149 @@ class StatementResponse(BaseModel):
     payables: List[PayableResponse]
     fuel_advances: List[FuelAdvanceResponse]
     payouts: List[PayoutResponse]
+    next_payout: Optional[NextPayoutEstimate] = None
+
+
+# ---------------------------------------------------------------------------
+# Payout accounts
+# ---------------------------------------------------------------------------
+class PayoutAccountCreate(BaseModel):
+    method: PayoutMethodEnum = Field(..., description="bank_transfer | telebirr | cbe_birr")
+    account_holder_name: str = Field(..., min_length=2, max_length=255)
+    bank_code: Optional[EthiopianBankEnum] = Field(None, description="Required for bank_transfer")
+    account_number: Optional[str] = Field(None, max_length=34, description="Required for bank_transfer")
+    phone: Optional[str] = Field(None, max_length=20, description="Required for telebirr / cbe_birr")
+
+    def __repr__(self) -> str:  # keep account numbers out of logs
+        return f"PayoutAccountCreate(method={self.method.value})"
+
+
+class PayoutAccountCsCreate(PayoutAccountCreate):
+    transporter_id: int
+
+
+class PayoutAccountResponse(BaseModel):
+    """Masked: account number / phone show the last 4 digits only."""
+
+    id: int
+    organization_id: int
+    method: PayoutMethodEnum
+    bank_code: Optional[EthiopianBankEnum]
+    bank_name: Optional[str]
+    account_number_masked: Optional[str]
+    phone_masked: Optional[str]
+    account_holder_name: str
+    is_default: bool
+    status: PayoutAccountStatusEnum
+    verified_at: Optional[datetime]
+    disabled_at: Optional[datetime]
+    disabled_reason: Optional[str]
+    created_at: datetime
+
+    @classmethod
+    def from_model(cls, a) -> "PayoutAccountResponse":
+        from src.services.payout_account_service import mask_account_number, mask_phone
+
+        return cls(
+            id=a.id, organization_id=a.organization_id, method=a.method, bank_code=a.bank_code,
+            bank_name=a.bank_name,
+            account_number_masked=mask_account_number(a.account_last4) if a.account_number else None,
+            phone_masked=mask_phone(a.phone), account_holder_name=a.account_holder_name,
+            is_default=a.is_default, status=a.status, verified_at=a.verified_at, disabled_at=a.disabled_at,
+            disabled_reason=a.disabled_reason, created_at=a.created_at,
+        )
+
+
+class PayoutAccountDetailResponse(PayoutAccountResponse):
+    """CS detail only (to check against the bank letter / ID): full number and phone."""
+
+    account_number: Optional[str]
+    phone: Optional[str]
+    created_by_user_id: Optional[int]
+    created_by_role: Optional[str]
+    verified_by_user_id: Optional[int]
+    verification_note: Optional[str]
+
+    @classmethod
+    def from_model(cls, a) -> "PayoutAccountDetailResponse":
+        base = PayoutAccountResponse.from_model(a).model_dump()
+        return cls(**base, account_number=a.account_number, phone=a.phone,
+                   created_by_user_id=a.created_by_user_id, created_by_role=a.created_by_role,
+                   verified_by_user_id=a.verified_by_user_id, verification_note=a.verification_note)
+
+
+class PayoutAccountPaginatedResponse(PaginatedResponse):
+    items: List[PayoutAccountResponse]
+
+
+class PayoutAccountVerify(BaseModel):
+    note: Optional[str] = Field(None, max_length=500, description="e.g. 'Matched bank letter dated ...'")
+
+
+class PayoutAccountDisable(BaseModel):
+    reason: Optional[str] = Field(None, max_length=500)
+
+
+class BankOption(BaseModel):
+    code: EthiopianBankEnum
+    name: str
+
+
+# ---------------------------------------------------------------------------
+# Bank batch files + reporting
+# ---------------------------------------------------------------------------
+class BankBatchCreate(BaseModel):
+    payout_ids: Optional[List[int]] = Field(None, max_length=1000, description="None = every pending bank_file payout")
+    file_format: Optional[BankBatchFormatEnum] = Field(None, description="Default FINANCE_BANK_BATCH_FORMAT")
+
+
+class BankBatchResponse(_ORM):
+    id: int
+    batch_reference: str
+    file_format: BankBatchFormatEnum
+    debit_bank: Optional[str]
+    currency: str
+    payout_count: int
+    total_amount: Money
+    payout_ids: List[int]
+    generated_at: datetime
+    generated_by_user_id: Optional[int]
+    file_sha256: str
+    download_count: int
+    last_downloaded_at: Optional[datetime]
+
+
+class BankBatchPaginatedResponse(PaginatedResponse):
+    items: List[BankBatchResponse]
+
+
+class BankBatchMarkSent(BaseModel):
+    provider_reference: str = Field(..., min_length=1, max_length=255, description="Bank batch / transfer reference")
+    exclude_payout_ids: List[int] = Field(default_factory=list, description="Rows the bank rejected")
+
+
+class PayoutSummaryRow(BaseModel):
+    method: str
+    status: str
+    count: int
+    amount: Money
+
+
+class PayoutInFlightRow(BaseModel):
+    status: str
+    count: int
+    amount: Money
+    oldest_processing_since: Optional[datetime]
+
+
+class PayoutSummaryResponse(BaseModel):
+    day: date
+    timezone: str
+    created: List[PayoutSummaryRow]
+    sent: List[PayoutSummaryRow]
+    failed: List[PayoutSummaryRow]
+    in_flight_now: List[PayoutInFlightRow]
+    payables_past_sla: Dict[str, Any]
 
 
 # ---------------------------------------------------------------------------

@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Verify your email</h2>
+
+<p>Hello {{ contact_name }},</p>
+
+<p>Thank you for registering <strong>{{ organization_name }}</strong>. Please confirm your email address to continue your application:</p>
+
+<p><a href="{{ verify_url }}">Verify my email</a></p>
+
+<p>If the button does not work, copy this link into your browser:<br>{{ verify_url }}</p>
+
+<p>This link is valid for {{ validity_hours }} hours. If you did not create this account, you can ignore this email.</p>
+{% endblock %}

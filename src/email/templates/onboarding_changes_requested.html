@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Changes requested on your application</h2>
+
+<p>Hello {{ contact_name }},</p>
+
+<p>Our team reviewed the application for <strong>{{ organization_name }}</strong> and needs a few changes:</p>
+
+<p>{{ reason }}</p>
+
+{% if document_rejections %}
+<ul>
+{% for d in document_rejections %}
+  <li><strong>{{ d.document_type }}</strong>: {{ d.reason }}</li>
+{% endfor %}
+</ul>
+{% endif %}
+
+<p>Please <a href="{{ login_url }}">sign in</a>, upload the corrected documents and submit again.</p>
+{% endblock %}

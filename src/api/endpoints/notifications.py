@@ -21,6 +21,8 @@ from src.api.schemas.engagement import (
     DriverContactPreferenceUpdate,
     NotificationLogPaginatedResponse,
     NotificationLogResponse,
+    PhoneVerificationConfirm,
+    PhoneVerificationRequestResponse,
     TelegramLinkCodeRequest,
     TelegramLinkCodeResponse,
     TelegramUploadPaginatedResponse,
@@ -41,7 +43,7 @@ from src.domain.enums.engagement import (
 from src.domain.enums.user import UserTypeEnum
 from src.models.engagement import ContactPreference, NotificationLog, TelegramUpload
 from src.models.models import Driver, Organization, User
-from src.notifications.contact import normalize_phone
+from src.notifications.contact import mask_phone, normalize_phone
 from src.notifications.templates import normalize_language
 
 router = APIRouter()
@@ -96,6 +98,7 @@ def _to_response(owner_type: str, owner_id: int, pref: Optional[ContactPreferenc
         owner_type=owner_type,
         owner_id=owner_id,
         phone=(pref.phone if pref and pref.phone else normalize_phone(fallback_phone) or fallback_phone),
+        phone_verified=bool(pref.phone_verified) if pref and pref.phone else True,
         language=pref.language if pref and pref.language else _default_language(),
         sms_enabled=pref.sms_enabled if pref else True,
         telegram_enabled=pref.telegram_enabled if pref else True,
@@ -106,10 +109,17 @@ def _to_response(owner_type: str, owner_id: int, pref: Optional[ContactPreferenc
     )
 
 
-def _apply_update(pref: ContactPreference, payload, user_id: int) -> None:
+def _apply_update(pref: ContactPreference, payload, user_id: int, account_phone: Optional[str] = None) -> bool:
+    """Apply the update. Returns True when the phone changed and must be verified by OTP."""
+    from src.notifications.phone_verification import mark_phone_changed
+
     data = payload.model_dump(exclude_unset=True)
+    needs_otp = False
     if "phone" in data:
-        pref.phone = data["phone"] or None
+        new_phone = data["phone"] or None
+        if new_phone != pref.phone or pref.phone_verified is None:
+            pref.phone = new_phone
+            needs_otp = mark_phone_changed(pref, new_phone, account_phone)
     for key in ("language", "sms_enabled", "telegram_enabled", "email_enabled"):
         if data.get(key) is not None:
             setattr(pref, key, data[key])
@@ -125,6 +135,43 @@ def _apply_update(pref: ContactPreference, payload, user_id: int) -> None:
                                   "Set both quiet_hours_start and quiet_hours_end, or neither.",
                                   code="QUIET_HOURS_INCOMPLETE")
     pref.updated_by_user_id = user_id
+    return needs_otp
+
+
+async def _send_otp_after_update(db: Session, pref: ContactPreference, user_id: int) -> str:
+    """Auto-send the code after a phone change. Never fails the update; returns a message suffix."""
+    from src.notifications.phone_verification import request_verification
+
+    try:
+        await request_verification(db, pref, user_id)
+        return " A verification code was sent to the new phone number."
+    except CustomHTTPException:
+        db.rollback()
+        return " Request a verification code to start using the new phone number for SMS."
+
+
+async def _request_phone_code(db: Session, pref: Optional[ContactPreference], user_id: int):
+    from src.notifications.phone_verification import request_verification
+
+    if pref is None or not pref.phone:
+        raise CustomHTTPException(status.HTTP_400_BAD_REQUEST, "No phone number to verify", code="PHONE_NOT_SET")
+    expires_at = await request_verification(db, pref, user_id)
+    db.refresh(pref)
+    return GenericCUDResponse(status=True, success_message="Verification code sent",
+                              result=PhoneVerificationRequestResponse(
+                                  phone_masked=mask_phone(normalize_phone(pref.phone)),
+                                  expires_at=expires_at,
+                                  resend_after_seconds=cfg.phone_otp_resend_cooldown_seconds,
+                              ))
+
+
+def _confirm_phone_code(db: Session, pref: Optional[ContactPreference], code: str) -> None:
+    from src.notifications.phone_verification import confirm_verification
+
+    if pref is None or not pref.phone:
+        raise CustomHTTPException(status.HTTP_400_BAD_REQUEST, "No phone number to verify", code="PHONE_NOT_SET")
+    confirm_verification(db, pref, code)
+    db.refresh(pref)
 
 
 def _current_user_row(db: Session, user: dict) -> User:
@@ -153,15 +200,38 @@ def get_my_preferences(user: dict = Depends(get_current_user), db: Session = Dep
 
 
 @router.put("/preferences/me", response_model=GenericCUDResponse[ContactPreferenceResponse])
-def update_my_preferences(payload: ContactPreferenceUpdate, user: dict = Depends(get_current_user),
-                          db: Session = Depends(get_db)):
+async def update_my_preferences(payload: ContactPreferenceUpdate, user: dict = Depends(get_current_user),
+                                db: Session = Depends(get_db)):
     _bind(db, user)
     me = _current_user_row(db, user)
     pref = _get_or_create(db, user_id=me.id)
-    _apply_update(pref, payload, me.id)
+    needs_otp = _apply_update(pref, payload, me.id, account_phone=me.phone)
     db.commit()
     db.refresh(pref)
-    return GenericCUDResponse(status=True, success_message="Preferences updated",
+    note = await _send_otp_after_update(db, pref, me.id) if needs_otp else ""
+    db.refresh(pref)
+    return GenericCUDResponse(status=True, success_message="Preferences updated" + note,
+                              result=_to_response("user", me.id, pref, me.phone))
+
+
+@router.post("/preferences/me/phone/verification",
+             response_model=GenericCUDResponse[PhoneVerificationRequestResponse])
+async def request_my_phone_code(user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """(Re)send the OTP for the phone in my preferences. Rate limited."""
+    _bind(db, user)
+    me = _current_user_row(db, user)
+    return await _request_phone_code(db, _find_pref(db, ContactPreference.user_id, me.id), me.id)
+
+
+@router.post("/preferences/me/phone/verification/confirm",
+             response_model=GenericCUDResponse[ContactPreferenceResponse])
+def confirm_my_phone_code(payload: PhoneVerificationConfirm, user: dict = Depends(get_current_user),
+                          db: Session = Depends(get_db)):
+    _bind(db, user)
+    me = _current_user_row(db, user)
+    pref = _find_pref(db, ContactPreference.user_id, me.id)
+    _confirm_phone_code(db, pref, payload.code)
+    return GenericCUDResponse(status=True, success_message="Phone number verified",
                               result=_to_response("user", me.id, pref, me.phone))
 
 
@@ -189,15 +259,40 @@ def get_organization_preferences(user: dict = Depends(shipper_or_transporter), d
 
 
 @router.put("/preferences/organization", response_model=GenericCUDResponse[ContactPreferenceResponse])
-def update_organization_preferences(payload: ContactPreferenceUpdate, user: dict = Depends(shipper_or_transporter),
-                                    db: Session = Depends(get_db)):
+async def update_organization_preferences(payload: ContactPreferenceUpdate,
+                                          user: dict = Depends(shipper_or_transporter),
+                                          db: Session = Depends(get_db)):
     _bind(db, user)
     org = _own_org(db, user)
     pref = _get_or_create(db, organization_id=org.id)
-    _apply_update(pref, payload, _uid(user))
+    needs_otp = _apply_update(pref, payload, _uid(user), account_phone=org.phone)
     db.commit()
     db.refresh(pref)
-    return GenericCUDResponse(status=True, success_message="Organization preferences updated",
+    note = await _send_otp_after_update(db, pref, _uid(user)) if needs_otp else ""
+    db.refresh(pref)
+    return GenericCUDResponse(status=True, success_message="Organization preferences updated" + note,
+                              result=_to_response("organization", org.id, pref, org.phone))
+
+
+@router.post("/preferences/organization/phone/verification",
+             response_model=GenericCUDResponse[PhoneVerificationRequestResponse])
+async def request_organization_phone_code(user: dict = Depends(shipper_or_transporter),
+                                          db: Session = Depends(get_db)):
+    _bind(db, user)
+    org = _own_org(db, user)
+    return await _request_phone_code(db, _find_pref(db, ContactPreference.organization_id, org.id), _uid(user))
+
+
+@router.post("/preferences/organization/phone/verification/confirm",
+             response_model=GenericCUDResponse[ContactPreferenceResponse])
+def confirm_organization_phone_code(payload: PhoneVerificationConfirm,
+                                    user: dict = Depends(shipper_or_transporter),
+                                    db: Session = Depends(get_db)):
+    _bind(db, user)
+    org = _own_org(db, user)
+    pref = _find_pref(db, ContactPreference.organization_id, org.id)
+    _confirm_phone_code(db, pref, payload.code)
+    return GenericCUDResponse(status=True, success_message="Phone number verified",
                               result=_to_response("organization", org.id, pref, org.phone))
 
 
@@ -219,15 +314,39 @@ def get_driver_preferences(driver_id: int, user: dict = Depends(transporter_only
 
 
 @router.put("/preferences/drivers/{driver_id}", response_model=GenericCUDResponse[ContactPreferenceResponse])
-def update_driver_preferences(driver_id: int, payload: DriverContactPreferenceUpdate,
-                              user: dict = Depends(transporter_only), db: Session = Depends(get_db)):
+async def update_driver_preferences(driver_id: int, payload: DriverContactPreferenceUpdate,
+                                    user: dict = Depends(transporter_only), db: Session = Depends(get_db)):
     _bind(db, user)
     driver = _own_driver(db, user, driver_id)
     pref = _get_or_create(db, driver_id=driver.id)
-    _apply_update(pref, payload, _uid(user))
+    needs_otp = _apply_update(pref, payload, _uid(user), account_phone=driver.phone_number)
     db.commit()
     db.refresh(pref)
-    return GenericCUDResponse(status=True, success_message="Driver preferences updated",
+    note = await _send_otp_after_update(db, pref, _uid(user)) if needs_otp else ""
+    db.refresh(pref)
+    return GenericCUDResponse(status=True, success_message="Driver preferences updated" + note,
+                              result=_to_response("driver", driver.id, pref, driver.phone_number, email_default=False))
+
+
+@router.post("/preferences/drivers/{driver_id}/phone/verification",
+             response_model=GenericCUDResponse[PhoneVerificationRequestResponse])
+async def request_driver_phone_code(driver_id: int, user: dict = Depends(transporter_only),
+                                    db: Session = Depends(get_db)):
+    """Send the OTP to the driver's new phone; the transporter enters the code the driver reads out."""
+    _bind(db, user)
+    driver = _own_driver(db, user, driver_id)
+    return await _request_phone_code(db, _find_pref(db, ContactPreference.driver_id, driver.id), _uid(user))
+
+
+@router.post("/preferences/drivers/{driver_id}/phone/verification/confirm",
+             response_model=GenericCUDResponse[ContactPreferenceResponse])
+def confirm_driver_phone_code(driver_id: int, payload: PhoneVerificationConfirm,
+                              user: dict = Depends(transporter_only), db: Session = Depends(get_db)):
+    _bind(db, user)
+    driver = _own_driver(db, user, driver_id)
+    pref = _find_pref(db, ContactPreference.driver_id, driver.id)
+    _confirm_phone_code(db, pref, payload.code)
+    return GenericCUDResponse(status=True, success_message="Phone number verified",
                               result=_to_response("driver", driver.id, pref, driver.phone_number, email_default=False))
 
 
@@ -300,11 +419,31 @@ def list_telegram_uploads(
 
 
 @router.patch("/telegram-uploads/{upload_id}", response_model=GenericCUDResponse[TelegramUploadResponse])
-def review_telegram_upload(upload_id: int, payload: TelegramUploadReview,
-                           user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Confirm / reject a POD candidate. Does NOT create a ShipItemDocument."""
+async def review_telegram_upload(upload_id: int, payload: TelegramUploadReview,
+                                 user: dict = Depends(get_current_user), db: Session = Depends(get_db)):
+    """
+    Confirm / reject a POD candidate. Confirming downloads the file from Telegram, stores it in S3
+    and creates an APPROVED ShipItemDocument (same rules as the transporter document upload;
+    older documents of that type are replaced). Confirming again is idempotent.
+    """
+    from src.notifications.telegram_pod import confirm_telegram_upload
+
     _bind(db, user)
     row = _get_upload(db, user, upload_id)
+    confirming = payload.status == TelegramUploadStatusEnum.CONFIRMED
+    if confirming and (
+        row.status == TelegramUploadStatusEnum.PENDING
+        or (row.status == TelegramUploadStatusEnum.CONFIRMED and row.ship_item_document_id is None)
+    ):
+        row = await confirm_telegram_upload(
+            db, row.id, reviewer_user_id=_uid(user), note=payload.note,
+            document_type=payload.document_type, container_id=payload.container_id,
+        )
+        return GenericCUDResponse(status=True, success_message="Upload confirmed",
+                                  result=TelegramUploadResponse.model_validate(row))
+    if confirming and row.status == TelegramUploadStatusEnum.CONFIRMED:
+        return GenericCUDResponse(status=True, success_message="Upload already confirmed",
+                                  result=TelegramUploadResponse.model_validate(row))
     if row.status != TelegramUploadStatusEnum.PENDING:
         raise CustomHTTPException(status.HTTP_409_CONFLICT, "Upload already reviewed",
                                   code="TELEGRAM_UPLOAD_ALREADY_REVIEWED")

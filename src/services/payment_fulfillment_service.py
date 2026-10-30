@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
 from src.core.app_logging import logger
@@ -11,6 +12,28 @@ from src.models.models import Payment, ShipItem
 from src.repositories.payment_repository import PaymentRepository
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
+
+# (ship_id, old ShipStatusEnum, new ShipStatusEnum)
+ShipStatusTransition = Tuple[int, Any, Any]
+
+
+@dataclass
+class FulfillmentResult:
+    """Outcome of PaymentFulfillmentService.fulfill. Truthy when the payment was transitioned."""
+    transitioned: bool
+    started_item_ids: List[int] = field(default_factory=list)
+    status_changes: List[ShipStatusTransition] = field(default_factory=list)
+
+    def __bool__(self) -> bool:
+        return self.transitioned
+
+
+@dataclass
+class FulfillmentOutcome:
+    """Result of fulfill_payment_by_payment_id_detailed (built while the session was open)."""
+    transitioned: bool
+    email_messages: List[Dict[str, Any]] = field(default_factory=list)
+    status_changes: List[ShipStatusTransition] = field(default_factory=list)
 
 
 class PaymentFulfillmentService:
@@ -30,19 +53,28 @@ class PaymentFulfillmentService:
         self.payment_repo = payment_repo
         self.ship_item_repo = ship_item_repo
         self.ship_repo = ship_repo
+        self.status_changes: List[ShipStatusTransition] = []
 
     def start_ship_items(self, payment: Payment) -> List[ShipItem]:
         """
         Idempotent: only items still in ACCEPTED_BY_SHIPPER move to STARTED.
         Then the status of every affected ship is re-derived (-> ALLOCATED / READY_FOR_PICKUP).
-        Returns the items that were started by this call.
+        Returns the items that were started by this call (status changes: `self.status_changes`).
         """
+        started, _ = self.start_ship_items_with_transitions(payment)
+        return started
+
+    def start_ship_items_with_transitions(
+        self, payment: Payment
+    ) -> Tuple[List[ShipItem], List[ShipStatusTransition]]:
+        """Like start_ship_items, also returning the ship status changes [(ship_id, old, new)]."""
         started: List[ShipItem] = []
-        ship_ids = set()
+        ship_ids = []
         for ship_item in payment.ship_items:
             if getattr(ship_item, "deleted", False):
                 continue
-            ship_ids.add(ship_item.ship_id)
+            if ship_item.ship_id not in ship_ids:
+                ship_ids.append(ship_item.ship_id)
             if ship_item.status != ShipItemStatusEnum.ACCEPTED_BY_SHIPPER:
                 continue
             started.append(
@@ -52,22 +84,29 @@ class PaymentFulfillmentService:
                 )
             )
 
+        transitions: List[ShipStatusTransition] = []
         for ship_id in ship_ids:
-            sync_ship_status(ship_id, self.ship_repo, self.ship_item_repo)
+            old_status, new_status = sync_ship_status(ship_id, self.ship_repo, self.ship_item_repo)
+            if old_status != new_status:
+                transitions.append((ship_id, old_status, new_status))
 
-        return started
+        self.status_changes.extend(transitions)
+        return started, transitions
 
-    def fulfill(self, payment: Payment) -> bool:
+    def fulfill(self, payment: Payment) -> "FulfillmentResult":
         """
         Mark the payment paid and start its ship items.
-        Returns True only when this call transitioned the payment (fulfillment runs once).
+        Returns a FulfillmentResult that is truthy only when this call transitioned the payment
+        (fulfillment runs once); `.status_changes` lists the ship status changes to notify
+        (call `on_ship_status_changes` AFTER commit).
         Must run inside a unit_of_work so mark-paid and item start commit together.
         """
         transitioned = self.payment_repo.mark_as_paid_if_unpaid(id=payment.id)
         if not transitioned:
-            return False
-        self.start_ship_items(payment)
-        return True
+            return FulfillmentResult(transitioned=False)
+        started, transitions = self.start_ship_items_with_transitions(payment)
+        return FulfillmentResult(transitioned=True, started_item_ids=[i.id for i in started],
+                                 status_changes=list(transitions))
 
 
 def build_payment_paid_email_messages(payment: Payment) -> List[Dict[str, Any]]:
@@ -116,14 +155,14 @@ def build_payment_paid_email_messages(payment: Payment) -> List[Dict[str, Any]]:
     ]
 
 
-def fulfill_payment_by_payment_id(payment_id) -> Tuple[bool, List[Dict[str, Any]]]:
+def fulfill_payment_by_payment_id_detailed(payment_id) -> FulfillmentOutcome:
     """
     Used by background jobs (Telebirr confirmation). Opens its own session, marks the
     payment identified by its public UUID as paid and starts its ship items in a single
     transaction, then closes the session.
 
-    Returns (transitioned, email_messages). email_messages is empty unless this call
-    transitioned the payment; the caller publishes them after this returns (post-commit).
+    email_messages / status_changes are empty unless this call transitioned the payment; the
+    caller publishes the emails and calls `on_ship_status_changes` after this returns (post-commit).
     """
     db = SessionLocal()
     try:
@@ -135,21 +174,32 @@ def fulfill_payment_by_payment_id(payment_id) -> Tuple[bool, List[Dict[str, Any]
             payment: Optional[Payment] = payment_repo.get_payment_by_id(payment_id=payment_id)
             if not payment:
                 logger.warning(f"Payment {payment_id} not found; nothing to fulfill")
-                return False, []
+                return FulfillmentOutcome(transitioned=False)
 
-            transitioned = PaymentFulfillmentService(
+            result = PaymentFulfillmentService(
                 payment_repo, ship_item_repo, ship_repo
             ).fulfill(payment)
 
-            messages = build_payment_paid_email_messages(payment) if transitioned else []
+            messages = build_payment_paid_email_messages(payment) if result else []
 
-        return transitioned, messages
+        return FulfillmentOutcome(transitioned=bool(result), email_messages=messages,
+                                  status_changes=list(result.status_changes))
     finally:
         db.close()
 
 
+def fulfill_payment_by_payment_id(payment_id) -> Tuple[bool, List[Dict[str, Any]]]:
+    """Backwards-compatible wrapper: (transitioned, email_messages). Prefer the detailed variant."""
+    outcome = fulfill_payment_by_payment_id_detailed(payment_id)
+    return outcome.transitioned, outcome.email_messages
+
+
 __all__ = [
+    "FulfillmentOutcome",
+    "FulfillmentResult",
     "PaymentFulfillmentService",
+    "ShipStatusTransition",
+    "fulfill_payment_by_payment_id_detailed",
     "build_payment_paid_email_messages",
     "fulfill_payment_by_payment_id",
 ]

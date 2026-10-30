@@ -22,6 +22,9 @@ from src.jobs.payout_sla_check import PayoutSlaCheck
 from src.jobs.driver_scorecard_backfill import DriverScorecardBackfill
 from src.jobs.demurrage_check import DemurrageCheck
 from src.jobs.compliance_reminders import ComplianceReminders, ComplianceSync
+from src.jobs.reconcile_payouts import ReconcilePayouts
+from src.jobs.dispatch_outbox import DispatchOutbox
+from src.jobs.flush_deferred_notifications import FlushDeferredNotifications
 
 
 
@@ -47,6 +50,9 @@ JOB_REGISTRY: Dict[str, Type[Job]] = {
     "demurrage_check": DemurrageCheck,                # daily 06:00 Addis
     "compliance_reminders": ComplianceReminders,      # daily 06:30 Addis
     "compliance_sync": ComplianceSync,                # hourly (optional)
+    "reconcile_payouts": ReconcilePayouts,            # every 15 min
+    "dispatch_outbox": DispatchOutbox,                # every minute
+    "flush_deferred_notifications": FlushDeferredNotifications,  # every 15 min
 
 }
 

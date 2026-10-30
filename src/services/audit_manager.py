@@ -25,7 +25,12 @@ from sqlalchemy.orm.collections import InstrumentedList
 # Never copy secrets into audit_log
 REDACTED = "***"
 SENSITIVE_FIELDS = {"password", "solution", "token", "jti", "replaced_by", "code_hash"}
-SENSITIVE_FIELDS_BY_TABLE = {"otp": {"code"}, "gps_client_state": {"token"}}
+SENSITIVE_FIELDS_BY_TABLE = {
+    "otp": {"code"},
+    "gps_client_state": {"token"},
+    "payout_account": {"account_number", "phone"},
+    "payout": {"destination"},
+}
 
 
 def _redact(table_name: str, data: Optional[Dict]) -> Optional[Dict]:

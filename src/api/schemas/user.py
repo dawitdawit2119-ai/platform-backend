@@ -16,6 +16,24 @@ from src.domain.enums.user import UserStatusEnum, UserTypeEnum
 from src.domain.regex.regex import PASSWORD_REGEX, USERNAME_REGEX, RESERVED_USERNAMES, E164_PHONE_REGEX
 
 
+PASSWORD_MAX_LENGTH = 128
+
+
+def validate_password_strength(value: str) -> str:
+    """Shared password policy (CS-created users, self sign-up, team invitations):
+    8-128 chars, no spaces, at least one lower, upper, digit and special char (@$!%*?&#)."""
+    if " " in value:
+        raise ValueError("Password must not contain spaces")
+    if len(value) > PASSWORD_MAX_LENGTH:
+        raise ValueError(f"Password must be at most {PASSWORD_MAX_LENGTH} characters")
+    if not PASSWORD_REGEX.match(value):
+        raise ValueError(
+            "Password must be at least 8 characters and contain at least one uppercase letter, "
+            "one lowercase letter, one digit, and one special character (@$!%*?&#)"
+        )
+    return value
+
+
 #registration
 
 class UserRegisterBase(BaseModel):
@@ -49,15 +67,7 @@ class UserRegisterBase(BaseModel):
     @field_validator("password")
     @classmethod
     def validate_password(cls, value: str) -> str:
-        if " " in value:
-            raise ValueError("Password must not contain spaces")
-
-        if not PASSWORD_REGEX.match(value):
-            raise ValueError(
-                "Password must contain at least one uppercase letter, "
-                "one lowercase letter, one digit, and one special character"
-            )
-        return value
+        return validate_password_strength(value)
 
     @field_validator("organization_id")
     @classmethod

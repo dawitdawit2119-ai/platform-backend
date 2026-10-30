@@ -18,13 +18,17 @@ class DispatchShipment(Job):
 
     Marks the payment paid and starts its ship items in one transaction (idempotent: an SQS
     redelivery or a second confirmation is a no-op), then publishes the same emails as the CS
-    manual confirmation, only when this run actually transitioned the payment.
+    manual confirmation and the SHIP_STATUS_CHANGED notifications (ACCEPTED_BY_SHIPPER ->
+    ALLOCATED / READY_FOR_PICKUP), only when this run actually transitioned the payment.
+    Emails SQS rejects go to the outbox (dispatch_outbox job).
     """
 
     async def run(self, payload: Dict[str, Any]) -> None:
         # Lazy imports keep `import src.jobs` light and avoid import cycles
         from src.aws_sqs_client.sqs_client import SQSClient
-        from src.services.payment_fulfillment_service import fulfill_payment_by_payment_id
+        from src.notifications.hooks import on_ship_status_changes
+        from src.notifications.outbox import publish_many_or_enqueue
+        from src.services.payment_fulfillment_service import fulfill_payment_by_payment_id_detailed
 
         payment_id_str = (payload or {}).get("shipment_id")
         try:
@@ -34,15 +38,27 @@ class DispatchShipment(Job):
             return
 
         # DB work is synchronous; run it off the event loop
-        transitioned, messages = await asyncio.to_thread(fulfill_payment_by_payment_id, payment_id)
+        outcome = await asyncio.to_thread(fulfill_payment_by_payment_id_detailed, payment_id)
 
-        if not transitioned:
+        if not outcome.transitioned:
             logger.info(f"dispatch_shipment: payment {payment_id} already paid or not found; nothing to do")
             return
 
         logger.info(f"dispatch_shipment: payment {payment_id} marked paid; ship items started")
 
-        if messages:
-            async with SQSClient() as sqs_client:
-                for message in messages:
-                    await sqs_client.publish_message(message_body=message)
+        sqs_client = None
+        try:
+            sqs_client = await SQSClient().__aenter__()
+        except Exception as exc:  # SQS unreachable: emails go to the outbox, hooks retry their own client
+            logger.error(f"dispatch_shipment: SQS client unavailable ({type(exc).__name__}); using the outbox")
+            sqs_client = None
+        try:
+            # Post-commit side effects; neither call raises
+            await publish_many_or_enqueue(sqs_client, None, outcome.email_messages)
+            await on_ship_status_changes(outcome.status_changes, sqs_client=sqs_client)
+        finally:
+            if sqs_client is not None:
+                try:
+                    await sqs_client.close()
+                except Exception:
+                    pass

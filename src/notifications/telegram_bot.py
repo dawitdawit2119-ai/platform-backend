@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from src.core.settings.notification_settings import notification_settings as cfg
 from src.domain.enums.engagement import NotificationLanguageEnum, TelegramUploadStatusEnum
-from src.domain.enums.ship_item import ShipItemStatusEnum
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum, ShipItemStatusEnum
 from src.models.engagement import ContactPreference, TelegramLinkCode, TelegramUpload
 from src.models.models import Driver, Ship, ShipItem, User
 from src.notifications.templates import STATUS_LABELS, bot_text, build_render_context, normalize_language
@@ -108,6 +108,25 @@ def _get_or_create_pref(db: Session, *, user_id=None, driver_id=None) -> Contact
     elif pref.deleted:
         pref.deleted = False
     return pref
+
+
+# Optional second word of the `/pod <id> <kind>` caption
+POD_KIND_ALIASES = {
+    "pod": ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY,
+    "cid": ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT,
+    "interchange": ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT,
+    "podd": ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT,
+    "documents": ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT,
+}
+
+
+def parse_pod_document_type(words) -> Optional[ShipItemDocumentTypeEnum]:
+    """`/pod 12 cid` -> container interchange document; unknown / missing -> None (= proof of delivery)."""
+    for w in words or []:
+        kind = POD_KIND_ALIASES.get(str(w).lower().strip(".,;:"))
+        if kind is not None:
+            return kind
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -258,6 +277,7 @@ def _cmd_pod(db, chat_id, chat_id_s, pref, arg, message, lang):
         ship_item_id = int(arg.split()[0].lstrip("#"))
     except (ValueError, IndexError):
         return _reply(chat_id, bot_text("pod_usage", lang))
+    document_type = parse_pod_document_type(arg.split()[1:])
 
     item = db.get(ShipItem, ship_item_id)
     allowed = False
@@ -304,6 +324,7 @@ def _cmd_pod(db, chat_id, chat_id_s, pref, arg, message, lang):
             from_user_id=pref.user_id,
             from_driver_id=pref.driver_id,
             status=TelegramUploadStatusEnum.PENDING,
+            document_type=document_type,
         ))
         db.commit()
     return _reply(chat_id, bot_text("pod_received", lang, ship_item_id=item.id))

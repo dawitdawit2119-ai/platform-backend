@@ -35,6 +35,21 @@ class OutgoingMessage:
     subject: Optional[str] = None
     silent: bool = False          # Telegram disable_notification (quiet hours)
     link_url: Optional[str] = None
+    sensitive: bool = False       # contains a one-time code: never log the text
+
+
+@dataclass
+class TelegramFile:
+    content: bytes
+    mime_type: Optional[str] = None
+    file_path: Optional[str] = None    # Telegram's path (e.g. photos/file_1.jpg); never includes the token
+
+
+# 1x1 PNG returned by the mock provider so the POD flow works offline
+_MOCK_PNG = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082"
+)
 
 
 @dataclass
@@ -43,6 +58,14 @@ class SendResult:
     provider: str
     message_id: Optional[str] = None
     error: Optional[str] = None
+
+
+def _loggable(message: "OutgoingMessage") -> str:
+    if message.sensitive:
+        import re
+
+        return repr(re.sub(r"\d", "*", message.text))
+    return repr(message.text)
 
 
 def _scrub(text: str, *secrets: str) -> str:
@@ -68,7 +91,7 @@ class ConsoleSmsProvider(ChannelProvider):
     name = "console_sms"
 
     async def send(self, address: str, message: OutgoingMessage) -> SendResult:
-        _log().info(f"[console sms] to={mask_phone(address)} chars={len(message.text)} text={message.text!r}")
+        _log().info(f"[console sms] to={mask_phone(address)} chars={len(message.text)} text={_loggable(message)}")
         return SendResult(ok=True, provider=self.name, message_id=f"console-{uuid.uuid4().hex[:12]}")
 
 
@@ -125,8 +148,12 @@ class AfroMessageSmsProvider(ChannelProvider):
 class MockTelegramProvider(ChannelProvider):
     name = "mock_telegram"
 
+    async def download_file(self, file_id: str, max_bytes: Optional[int] = None) -> TelegramFile:
+        """Offline stand-in for getFile + download: a tiny PNG."""
+        return TelegramFile(content=_MOCK_PNG, mime_type="image/png", file_path="mock/pod.png")
+
     async def send(self, address: str, message: OutgoingMessage) -> SendResult:
-        _log().info(f"[mock telegram] to={mask_chat_id(address)} silent={message.silent} text={message.text!r}")
+        _log().info(f"[mock telegram] to={mask_chat_id(address)} silent={message.silent} text={_loggable(message)}")
         return SendResult(ok=True, provider=self.name, message_id=f"mock-{uuid.uuid4().hex[:12]}")
 
 
@@ -178,6 +205,32 @@ class TelegramBotProvider(ChannelProvider):
             raise RuntimeError("telegram getFile returned no file_path")
         return f"{self.cfg.telegram_api_base_url.rstrip('/')}/file/bot{self.cfg.telegram_bot_token}/{path}"
 
+    async def download_file(self, file_id: str, max_bytes: Optional[int] = None) -> TelegramFile:
+        """getFile + download. Raises RuntimeError (token scrubbed) on any failure or when too large."""
+        result = await self.call("getFile", {"file_id": file_id})
+        path = result.get("file_path")
+        if not path:
+            raise RuntimeError("telegram getFile returned no file_path")
+        size = result.get("file_size")
+        if max_bytes and size and int(size) > max_bytes:
+            raise RuntimeError(f"telegram file too large ({size} bytes)")
+        url = f"{self.cfg.telegram_api_base_url.rstrip('/')}/file/bot{self.cfg.telegram_bot_token}/{path}"
+        try:
+            client = self._client or httpx.AsyncClient(timeout=self.cfg.telegram_timeout_seconds)
+            try:
+                resp = await client.get(url)
+            finally:
+                if self._client is None:
+                    await client.aclose()
+        except httpx.HTTPError as exc:
+            raise RuntimeError(_scrub(f"{type(exc).__name__}: {exc}", self.cfg.telegram_bot_token)) from None
+        if resp.status_code != 200:
+            raise RuntimeError(f"telegram file download HTTP {resp.status_code}")
+        if max_bytes and len(resp.content) > max_bytes:
+            raise RuntimeError(f"telegram file too large ({len(resp.content)} bytes)")
+        mime = (resp.headers.get("content-type") or "").split(";")[0].strip() or None
+        return TelegramFile(content=resp.content, mime_type=mime, file_path=path)
+
 
 # ---------------------------------------------------------------------------
 # Email
@@ -186,7 +239,7 @@ class ConsoleEmailProvider(ChannelProvider):
     name = "console_email"
 
     async def send(self, address: str, message: OutgoingMessage) -> SendResult:
-        _log().info(f"[console email] to={mask_email(address)} subject={message.subject!r} text={message.text!r}")
+        _log().info(f"[console email] to={mask_email(address)} subject={message.subject!r} text={_loggable(message)}")
         return SendResult(ok=True, provider=self.name, message_id=f"console-{uuid.uuid4().hex[:12]}")
 
 
@@ -216,6 +269,12 @@ class SmtpEmailProvider(ChannelProvider):
 # ---------------------------------------------------------------------------
 # Factory
 # ---------------------------------------------------------------------------
+def get_telegram_file_provider(cfg: Optional[NotificationSettings] = None):
+    """Provider with `download_file(file_id)`: the Bot API one, or the offline mock."""
+    cfg = cfg or notification_settings
+    return TelegramBotProvider(cfg) if cfg.effective_telegram_provider() == "telegram" else MockTelegramProvider()
+
+
 def get_provider(channel: str, cfg: Optional[NotificationSettings] = None) -> ChannelProvider:
     cfg = cfg or notification_settings
     if channel == "sms":

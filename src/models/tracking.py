@@ -118,6 +118,8 @@ class TruckTrackingState(Base):
     # Deviation detector
     off_corridor_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     off_corridor_since: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    # When the pipeline first saw the current ship item on this truck (GPS-offline grace / "no data since start")
+    trip_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("now()"), nullable=False)
 
 

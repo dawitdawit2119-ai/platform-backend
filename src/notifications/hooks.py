@@ -3,9 +3,11 @@ Hooks other code calls after a commit:
 
     await on_ship_status_changed(ship_id, old_status, new_status)
     await send_tracking_link(ship_id, extra_phones=[...])
+    await on_ship_status_changes([(ship_id, old_status, new_status), ...])
 
 Both open their own DB session and SQS client when none is passed and never raise
 (a notification problem must not break the shipment flow); they return what they published.
+Messages SQS rejects are stored in the outbox (src/notifications/outbox.py) and retried.
 """
 from __future__ import annotations
 
@@ -107,17 +109,13 @@ def build_ship_status_changed_messages(db, ship_id: int, old_status: Any, new_st
 
 
 async def _publish(messages: List[Dict[str, Any]], sqs_client=None) -> None:
+    """Publish now; anything SQS rejects goes to the outbox (dispatch_outbox job). Never raises."""
     if not messages:
         return
-    if sqs_client is not None:
-        for m in messages:
-            await sqs_client.publish_message(message_body=m)
-        return
-    from src.aws_sqs_client.sqs_client import SQSClient
+    from src.notifications.outbox import publish_many_or_enqueue
 
-    async with SQSClient() as client:
-        for m in messages:
-            await client.publish_message(message_body=m)
+    # db_session=None: the outbox opens its own short session only if a publish fails
+    await publish_many_or_enqueue(sqs_client, None, messages)
 
 
 def _session():
@@ -156,6 +154,19 @@ async def on_ship_status_changed(ship_id: int, old_status: Any, new_status: Any,
     except Exception:
         _log().exception(f"on_ship_status_changed failed for ship {ship_id}")
         return []
+
+
+async def on_ship_status_changes(transitions: Sequence[Tuple[int, Any, Any]], sqs_client=None) -> int:
+    """
+    `on_ship_status_changed` for several (ship_id, old_status, new_status) tuples (e.g. from
+    PaymentFulfillmentService). No-op transitions are skipped. Returns messages published. Never raises.
+    """
+    count = 0
+    for ship_id, old_status, new_status in transitions or ():
+        if _value(old_status) == _value(new_status):
+            continue
+        count += len(await on_ship_status_changed(ship_id, old_status, new_status, sqs_client=sqs_client))
+    return count
 
 
 def count_recent_shares(db, ship_id: int, hours: int = 24) -> int:

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Your application was not approved</h2>
+
+<p>Hello {{ contact_name }},</p>
+
+<p>We could not approve the application for <strong>{{ organization_name }}</strong> yet.</p>
+
+<p><strong>Reason:</strong> {{ reason }}</p>
+
+<p>You can <a href="{{ login_url }}">sign in</a>, fix the issue and submit your application again.</p>
+{% endblock %}

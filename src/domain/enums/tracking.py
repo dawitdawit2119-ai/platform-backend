@@ -34,6 +34,7 @@ class TruckAlertTypeEnum(Enum):
     UNUSUAL_STOP = "unusual_stop"   # stationary too long outside any geofence
     NIGHT_STOP = "night_stop"       # any stop outside geofences during night hours
     LATE = "late"                   # ETA beyond delivery_date + grace
+    GPS_OFFLINE = "gps_offline"     # no GPS point for N minutes (or none since the trip started)
 
 
 class AlertSeverityEnum(Enum):

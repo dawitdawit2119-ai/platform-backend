@@ -7,8 +7,10 @@ Payload (see src/services/notifications.build_notification_message):
 Flow:
 1. Resolve recipients to contacts (ContactPreference overrides user/driver/org contact data).
 2. Plan one delivery per (channel, address); apply opt-outs and quiet hours.
+   Non-urgent SMS in quiet hours is DEFERRED: a deferred_notification row is stored with the
+   log row and the `flush_deferred_notifications` job sends it when quiet hours end.
 3. Claim each delivery in notification_log by idempotency key (SQS may redeliver):
-   already SENT / SKIPPED / in-flight -> not sent again; FAILED -> retried up to max attempts.
+   already SENT / SKIPPED / DEFERRED / in-flight -> not sent again; FAILED -> retried up to max attempts.
 4. Send through the channel provider and record the outcome.
 5. If a delivery failed and can still be retried, raise so SQS redelivers the message.
 """
@@ -42,15 +44,20 @@ def dedupe_bucket(now: datetime, window_hours: int) -> int:
     return int(now.timestamp() // window)
 
 
-def idempotency_key(event: str, recipient_key: str, context: Dict[str, Any], bucket: int) -> str:
+def idempotency_key(event: str, recipient_key: str, context: Dict[str, Any], bucket: int,
+                    include_volatile: bool = False) -> str:
     """
     sha256(event | recipient | context | window bucket).
     Publishers may set context["dedupe_key"] to control what counts as "the same" notification;
     otherwise the whole context (minus volatile timestamps) is used.
+    include_volatile=True (one-time code events): the whole context is used, so a resend with a new
+    code or timestamp is a new delivery while an SQS redelivery of the same message is not.
     """
     ctx = context or {}
     if ctx.get("dedupe_key") is not None:
         basis: Any = str(ctx["dedupe_key"])
+    elif include_volatile:
+        basis = dict(ctx)
     else:
         basis = {k: v for k, v in ctx.items() if k not in VOLATILE_CONTEXT_KEYS}
     raw = json.dumps([event, recipient_key, basis, bucket], sort_keys=True, default=str, ensure_ascii=False)
@@ -123,33 +130,35 @@ class SendNotification(Job):
 
     async def _deliver(self, event: str, context: Dict[str, Any], item: ClaimedDelivery):
         from src.notifications.providers import OutgoingMessage, SendResult
-        from src.notifications.templates import render_notification
+        from src.notifications.templates import SECRET_CODE_EVENTS, render_notification
 
         try:
             rendered = render_notification(event, item.language, context)
             text = rendered.telegram_text if item.channel == "telegram" else rendered.text
             msg = OutgoingMessage(text=text, subject=rendered.subject, silent=item.silent,
-                                  link_url=context.get("tracking_url"))
+                                  link_url=context.get("tracking_url"), sensitive=event in SECRET_CODE_EVENTS)
             return await self._provider(item.channel).send(item.address, msg)
         except Exception as exc:  # template / provider bug: record, don't crash the batch
             return SendResult(ok=False, provider=item.channel, error=f"{type(exc).__name__}: {str(exc)[:300]}")
 
     # ------------------------------------------------------------------
     def _prepare(self, event, recipients, context, channels, cfg) -> List[ClaimedDelivery]:
-        from sqlalchemy import select
+        from sqlalchemy import insert, select
         from sqlalchemy.exc import IntegrityError
 
         from src.domain.enums.engagement import NotificationChannelEnum, NotificationStatusEnum
         from src.models.engagement import NotificationLog
+        from src.models.outbox import DeferredNotification
         from src.notifications.contact import mask_address
         from src.notifications.recipients import (
-            SqlContactDirectory, local_hour, plan_deliveries, resolve_recipients,
+            SqlContactDirectory, local_hour, plan_deliveries, quiet_hours_end_at, resolve_recipients,
         )
-        from src.notifications.templates import URGENT_EVENTS, normalize_language
+        from src.notifications.templates import NO_DEDUPE_EVENTS, URGENT_EVENTS, normalize_language
 
         now = datetime.now(timezone.utc)
         window = timedelta(hours=max(1, cfg.notification_dedupe_window_hours))
         bucket = dedupe_bucket(now, cfg.notification_dedupe_window_hours)
+        done_statuses = (NotificationStatusEnum.SENT, NotificationStatusEnum.SKIPPED, NotificationStatusEnum.DEFERRED)
         default_lang = normalize_language(cfg.notification_default_language)
 
         db = self._session()
@@ -164,7 +173,8 @@ class SendNotification(Job):
             )
             for d in plan:
                 channel_enum = NotificationChannelEnum(d.channel)
-                key = idempotency_key(event, d.contact.key, context, bucket)
+                no_dedupe = event in NO_DEDUPE_EVENTS
+                key = idempotency_key(event, d.contact.key, context, bucket, include_volatile=no_dedupe)
 
                 def find(k):
                     return db.scalars(
@@ -174,12 +184,13 @@ class SendNotification(Job):
                     ).first()
 
                 row = find(key)
-                if row is None:
+                if row is None and not no_dedupe:
                     prev = find(idempotency_key(event, d.contact.key, context, bucket - 1))
-                    if prev is not None and prev.status in (NotificationStatusEnum.SENT, NotificationStatusEnum.SKIPPED) \
+                    if prev is not None and prev.status in done_statuses \
                             and prev.created_at and prev.created_at > now - window:
                         db.rollback()
                         continue
+                if row is None:
                     row = NotificationLog(
                         event=event,
                         idempotency_key=key,
@@ -188,20 +199,40 @@ class SendNotification(Job):
                         recipient_id=d.contact.id,
                         recipient_masked=mask_address(d.channel, d.address),
                         language=normalize_language(d.language, default_lang),
-                        status=NotificationStatusEnum.SKIPPED if d.skip_reason else NotificationStatusEnum.PENDING,
-                        error=d.skip_reason,
-                        attempt_count=0 if d.skip_reason else 1,
+                        status=(NotificationStatusEnum.SKIPPED if d.skip_reason
+                                else NotificationStatusEnum.DEFERRED if d.deferred
+                                else NotificationStatusEnum.PENDING),
+                        error=d.skip_reason or ("quiet_hours" if d.deferred else None),
+                        attempt_count=0 if (d.skip_reason or d.deferred) else 1,
                     )
                     db.add(row)
                     try:
+                        if d.deferred and not d.skip_reason:
+                            db.flush()
+                            # Core insert: the full address must not be copied into audit_log
+                            db.execute(insert(DeferredNotification).values(
+                                notification_log_id=row.id,
+                                event=event,
+                                context=context,
+                                channel=channel_enum,
+                                address=d.address,
+                                language=normalize_language(d.language, default_lang),
+                                recipient_type=d.contact.kind,
+                                recipient_id=d.contact.id,
+                                quiet_hours_start=d.contact.quiet_hours_start,
+                                quiet_hours_end=d.contact.quiet_hours_end,
+                                send_after=quiet_hours_end_at(d.contact.quiet_hours_start, d.contact.quiet_hours_end,
+                                                              now, cfg.notification_quiet_hours_timezone),
+                                deleted=False,
+                            ))
                         db.commit()
                     except IntegrityError:  # a concurrent redelivery claimed it first
                         db.rollback()
                         continue
-                    if d.skip_reason:
+                    if d.skip_reason or d.deferred:
                         continue
                 else:
-                    if row.status in (NotificationStatusEnum.SENT, NotificationStatusEnum.SKIPPED):
+                    if row.status in done_statuses:
                         db.rollback()
                         continue
                     if row.status == NotificationStatusEnum.PENDING and row.updated_at \

@@ -61,6 +61,7 @@ class Delivery:
     language: str
     silent: bool = False
     skip_reason: Optional[str] = None
+    deferred: bool = False          # non-urgent SMS in quiet hours: sent when quiet hours end
 
 
 def _as_int(value: Any) -> Optional[int]:
@@ -126,8 +127,9 @@ def plan_deliveries(
 ) -> List[Delivery]:
     """
     One delivery per (channel, address); the same phone / chat / email is used once even if
-    several recipients share it. Opted-out channels and SMS in quiet hours become skipped
-    deliveries (logged, not sent). Telegram in quiet hours is sent silently.
+    several recipients share it. Opted-out channels become skipped deliveries (logged, not sent).
+    Non-urgent SMS in quiet hours is deferred (sent by flush_deferred_notifications once quiet
+    hours end). Telegram in quiet hours is sent silently.
     """
     wanted = [c for c in CHANNELS if channels is None or c in set(channels)]
     seen: Set[Tuple[str, str]] = set()
@@ -147,7 +149,7 @@ def plan_deliveries(
             if not contact.enabled(channel):
                 d.skip_reason = "opted_out"
             elif quiet and channel == "sms":
-                d.skip_reason = "quiet_hours"
+                d.deferred = True
             elif quiet and channel == "telegram":
                 d.silent = True
             if d.skip_reason is None:
@@ -183,7 +185,9 @@ class SqlContactDirectory:
     def _apply_pref(info: ContactInfo, pref) -> ContactInfo:
         if pref is None:
             return info
-        if pref.phone:
+        # A phone entered in the preferences is used only once verified by OTP; until then SMS keeps
+        # going to the account phone (user / driver / organization record), which predates OTP.
+        if pref.phone and getattr(pref, "phone_verified", True):
             info.phone = normalize_phone(pref.phone) or info.phone
         info.telegram_chat_id = pref.telegram_chat_id or None
         info.language = pref.language.value if pref.language else info.language
@@ -236,6 +240,34 @@ class SqlContactDirectory:
             User.status == UserStatusEnum.ACTIVE,
         )
         return list(self.db.scalars(stmt).all())
+
+
+def _tz(tz_name: str):
+    from datetime import timezone, timedelta
+
+    try:
+        from zoneinfo import ZoneInfo
+
+        return ZoneInfo(tz_name)
+    except Exception:  # tzdata missing on Windows / Lambda: Addis Ababa is UTC+3, no DST
+        return timezone(timedelta(hours=3))
+
+
+def quiet_hours_end_at(start: Optional[int], end: Optional[int], now: datetime, tz_name: str) -> datetime:
+    """
+    First moment (UTC) at or after `now` that is outside the quiet window [start, end) in local time.
+    Returns `now` when not in quiet hours.
+    """
+    from datetime import timedelta, timezone
+
+    tz = _tz(tz_name)
+    local = now.astimezone(tz)
+    if not in_quiet_hours(start, end, local.hour):
+        return now
+    candidate = local.replace(hour=int(end), minute=0, second=0, microsecond=0)
+    if candidate <= local:
+        candidate += timedelta(days=1)
+    return candidate.astimezone(timezone.utc)
 
 
 def local_hour(tz_name: str, now: Optional[datetime] = None) -> int:

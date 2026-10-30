@@ -59,7 +59,9 @@ def load_secrets_from_aws():
                 'SQS_QUEUE_URL': 'SQS_QUEUE_URL',
                 'SQS_QUEUE_NAME': 'SQS_QUEUE_NAME',
                 # CORS - comma-separated list of allowed origins
-                'CORS_ALLOWED_ORIGINS': 'CORS_ALLOWED_ORIGINS',
+                # Settings reads CORS_ORIGINS; the secret has historically been named CORS_ALLOWED_ORIGINS
+                'CORS_ALLOWED_ORIGINS': 'CORS_ORIGINS',
+                'CORS_ORIGINS': 'CORS_ORIGINS',
                 # App config
                 'ACCESS_TOKEN_EXPIRE_MINUTES': 'ACCESS_TOKEN_EXPIRE_MINUTES',
                 'OTP_VALIDITY_MINUTES': 'OTP_VALIDITY_MINUTES',
@@ -78,6 +80,25 @@ def load_secrets_from_aws():
                 # GPS51 credentials
                 'GPS51_USERNAME': 'GPS51_USERNAME',
                 'GPS51_PASSWORD': 'GPS51_PASSWORD',
+                # Token/code peppers (fall back to JWT_SECRET_KEY when unset)
+                'AUTH_RESET_CODE_PEPPER': 'AUTH_RESET_CODE_PEPPER',
+                'DRIVER_APP_CODE_PEPPER': 'DRIVER_APP_CODE_PEPPER',
+                'ONBOARDING_TOKEN_PEPPER': 'ONBOARDING_TOKEN_PEPPER',
+                'PHONE_OTP_SECRET': 'PHONE_OTP_SECRET',
+                # SMS / Telegram
+                'AFROMESSAGE_TOKEN': 'AFROMESSAGE_TOKEN',
+                'AFROMESSAGE_IDENTIFIER_ID': 'AFROMESSAGE_IDENTIFIER_ID',
+                'TELEGRAM_BOT_TOKEN': 'TELEGRAM_BOT_TOKEN',
+                'TELEGRAM_WEBHOOK_PATH_SECRET': 'TELEGRAM_WEBHOOK_PATH_SECRET',
+                'TELEGRAM_WEBHOOK_HEADER_SECRET': 'TELEGRAM_WEBHOOK_HEADER_SECRET',
+                # Payout rails
+                'FINANCE_TELEBIRR_APP_SECRET': 'FINANCE_TELEBIRR_APP_SECRET',
+                'FINANCE_TELEBIRR_PRIVATE_KEY_PEM': 'FINANCE_TELEBIRR_PRIVATE_KEY_PEM',
+                'FINANCE_TELEBIRR_PUBLIC_KEY_PEM': 'FINANCE_TELEBIRR_PUBLIC_KEY_PEM',
+                'FINANCE_CBE_BIRR_API_KEY': 'FINANCE_CBE_BIRR_API_KEY',
+                'FINANCE_CBE_BIRR_HMAC_SECRET': 'FINANCE_CBE_BIRR_HMAC_SECRET',
+                'FINANCE_PAYOUT_SIM_CALLBACK_SECRET': 'FINANCE_PAYOUT_SIM_CALLBACK_SECRET',
+                'FINANCE_BANK_BATCH_DEBIT_ACCOUNT': 'FINANCE_BANK_BATCH_DEBIT_ACCOUNT',
             }
             
             # Set environment variables from secrets (only if not already set)

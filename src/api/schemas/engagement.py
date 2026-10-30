@@ -13,6 +13,7 @@ from src.domain.enums.engagement import (
     RaterRoleEnum,
     TelegramUploadStatusEnum,
 )
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.notifications.contact import mask_phone, normalize_phone
 
 
@@ -30,6 +31,8 @@ class ContactPreferenceResponse(BaseModel):
     owner_type: str                       # user / driver / organization
     owner_id: int
     phone: Optional[str] = None           # effective phone (preference or account phone)
+    # False while a phone entered here awaits OTP confirmation (SMS still goes to the account phone)
+    phone_verified: bool = True
     language: NotificationLanguageEnum
     sms_enabled: bool
     telegram_enabled: bool
@@ -68,6 +71,16 @@ class DriverContactPreferenceUpdate(BaseModel):
         return _validate_phone(v)
 
 
+class PhoneVerificationRequestResponse(BaseModel):
+    phone_masked: str
+    expires_at: datetime
+    resend_after_seconds: int
+
+
+class PhoneVerificationConfirm(BaseModel):
+    code: str = Field(..., min_length=4, max_length=12, description="The 6-digit code received by SMS")
+
+
 class TelegramLinkCodeRequest(BaseModel):
     driver_id: Optional[int] = Field(default=None, description="Transporter only: link one of your drivers")
 
@@ -95,6 +108,9 @@ class TelegramUploadResponse(BaseModel):
     reviewed_by_user_id: Optional[int] = None
     reviewed_at: Optional[datetime] = None
     review_note: Optional[str] = None
+    document_type: Optional[ShipItemDocumentTypeEnum] = None
+    container_id: Optional[int] = None
+    ship_item_document_id: Optional[int] = None   # set once the confirmed file became a document
     created_at: datetime
 
 
@@ -105,6 +121,9 @@ class TelegramUploadPaginatedResponse(PaginatedResponse):
 class TelegramUploadReview(BaseModel):
     status: TelegramUploadStatusEnum
     note: Optional[str] = Field(default=None, max_length=500)
+    # Confirm only: what the file becomes (default: caption kind, else proof of delivery) and its container
+    document_type: Optional[ShipItemDocumentTypeEnum] = None
+    container_id: Optional[int] = None
 
     @field_validator("status")
     @classmethod

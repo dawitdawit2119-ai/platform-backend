@@ -15,6 +15,8 @@ from src.models.finance import (
     FuelAdvance,
     InsuranceProduct,
     Payout,
+    PayoutAccount,
+    PayoutBankBatch,
     QuoteAcceptance,
     ShipInsurance,
     ShipperCreditTerms,
@@ -117,3 +119,13 @@ class ShipInsuranceRepository(_FinanceRepoMixin, BaseRepository[ShipInsurance]):
 
 class QuoteAcceptanceRepository(_FinanceRepoMixin, BaseRepository[QuoteAcceptance]):
     model = QuoteAcceptance
+
+
+class PayoutAccountRepository(_FinanceRepoMixin, BaseRepository[PayoutAccount]):
+    model = PayoutAccount
+
+
+class PayoutBankBatchRepository(_FinanceRepoMixin, BaseRepository[PayoutBankBatch]):
+    """Platform-wide (no organization_id): CS only."""
+
+    model = PayoutBankBatch

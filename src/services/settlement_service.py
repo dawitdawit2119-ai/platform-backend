@@ -48,7 +48,12 @@ from src.models.finance import (
 )
 from src.models.models import Organization, Payment, Ship, ShipItem
 from src.services.notifications import NotificationEvent, build_notification_message
-from src.services.payout_providers import get_payout_provider
+from src.services import payout_account_service as accounts
+from src.services.payout_providers import (
+    PayoutProvider,
+    ProviderConfigurationError,
+    get_payout_provider,
+)
 
 ZERO = Decimal("0.00")
 CENT = Decimal("0.01")
@@ -63,6 +68,8 @@ OPEN_INVOICE_STATUSES = (
     ShipperInvoiceStatusEnum.ISSUED,
     ShipperInvoiceStatusEnum.OVERDUE,
 )
+# Payouts whose money is (or may be) on its way: never resubmitted, counted as "in flight"
+IN_FLIGHT_PAYOUT_STATUSES = (PayoutStatusEnum.PENDING, PayoutStatusEnum.PROCESSING)
 UNPAID_PAYABLE_STATUSES = (
     PayableStatusEnum.PENDING,
     PayableStatusEnum.APPROVED,
@@ -419,8 +426,39 @@ def _disbursed_unattached_advances(db: Session, ship_item_id: int) -> List[FuelA
     return list(db.scalars(stmt).all())
 
 
+def _apply_claim_deductions(db: Session, payable: TransporterPayable) -> Decimal:
+    """Stamp approved, unapplied claim deductions of the item onto the payable. Returns the amount added."""
+    from src.services import claims_service  # lazy: claims_service imports this module
+
+    if claims_service.pending_claim_deductions(db, payable.ship_item_id) <= 0:
+        return ZERO
+    total, claim_ids = claims_service.mark_claim_deductions_applied(db, payable.ship_item_id, payable.id)
+    if total > 0:
+        payable.claim_deducted = q2((payable.claim_deducted or ZERO) + total)
+        _log().info(f"payable {payable.id}: claim deduction {total} applied (claims {claim_ids})")
+    return q2(total)
+
+
+def _has_open_claims(db: Session, ship_item_id: int) -> bool:
+    from src.services import claims_service  # lazy
+
+    return claims_service.has_open_claims_for_item(db, ship_item_id)
+
+
+def _log():
+    from src.core.app_logging import logger
+
+    return logger
+
+
 def _apply_advances(db: Session, payable: TransporterPayable) -> None:
-    """Attach disbursed advances of the ship item to the payable and recompute net. Caller holds payable lock."""
+    """
+    Attach disbursed advances and approved claim deductions of the ship item to the payable and
+    recompute net = gross - commission - fuel advances - claim deductions, never below 0 (a shortfall
+    is logged as a recovery to collect). Caller holds the payable lock; payable not paid / in a payout.
+    """
+    if payable.payout_id is None and payable.status != PayableStatusEnum.PAID:
+        _apply_claim_deductions(db, payable)
     for adv in _disbursed_unattached_advances(db, payable.ship_item_id):
         adv.payable_id = payable.id
     db.flush()
@@ -432,7 +470,15 @@ def _apply_advances(db: Session, payable: TransporterPayable) -> None:
         )
     )
     payable.fuel_advance_deducted = q2(deducted)
-    payable.net_amount = q2(payable.gross_amount - payable.commission_deducted - payable.fuel_advance_deducted)
+    net = q2(payable.gross_amount - payable.commission_deducted - payable.fuel_advance_deducted
+             - (payable.claim_deducted or ZERO))
+    if net < 0:
+        _log().warning(
+            f"payable {payable.id}: deductions exceed gross by {-net} {payable.currency}; net capped at 0, "
+            f"recovery needed from transporter {payable.organization_id}"
+        )
+        net = ZERO
+    payable.net_amount = net
     db.flush()
 
 
@@ -490,7 +536,8 @@ def on_ship_item_delivered(
         commission_payment_id=payment.id if payment is not None else None,
         commission_deducted=commission_deducted,
         fuel_advance_deducted=ZERO,
-        net_amount=q2(gross - commission_deducted),
+        claim_deducted=ZERO,
+        net_amount=max(q2(gross - commission_deducted), ZERO),
         status=PayableStatusEnum.APPROVED if auto else PayableStatusEnum.PENDING,
         approved_at=delivered_at if auto else None,
         delivered_at=delivered_at,
@@ -498,6 +545,10 @@ def on_ship_item_delivered(
     )
     db.add(payable)
     db.flush()
+    # A claim submitted before delivery holds the new payable (lazy import: circular)
+    from src.services import claims_service
+
+    claims_service.apply_open_claim_holds(db, payable)
     _apply_advances(db, payable)
 
     # Shipper side: freight + returning fee lines
@@ -543,7 +594,9 @@ def approve_payable(db: Session, payable_id: int, user_id: Optional[int]) -> Tra
     payable = _locked_payable(db, payable_id)
     if payable.status != PayableStatusEnum.PENDING:
         raise _conflict(f"Payable {payable_id} is {payable.status.value}, not pending", "PAYABLE_NOT_PENDING")
-    _apply_advances(db, payable)
+    _apply_advances(db, payable)  # also applies approved claim deductions
+    if _has_open_claims(db, payable.ship_item_id):
+        raise _conflict(f"Payable {payable_id} has an open claim", "PAYABLE_HAS_OPEN_CLAIM")
     payable.status = PayableStatusEnum.APPROVED
     payable.approved_at = utcnow()
     payable.approved_by_user_id = user_id
@@ -570,8 +623,26 @@ def release_payable(db: Session, payable_id: int) -> TransporterPayable:
         raise _conflict(f"Payable {payable_id} is not on hold", "PAYABLE_NOT_ON_HOLD")
     payable.status = PayableStatusEnum.PENDING
     payable.hold_reason = None
+    _apply_advances(db, payable)  # pick up claim deductions approved while it was on hold
     db.flush()
     return payable
+
+
+def apply_claim_deductions(db: Session, payable_id: int) -> Tuple[TransporterPayable, bool]:
+    """
+    Apply approved claim deductions to an unpaid payable and release its claim hold when no claim
+    blocks it any more. Returns (payable, released). Flushes only.
+    """
+    from src.services import claims_service  # lazy
+
+    payable = _locked_payable(db, payable_id)
+    if payable.status == PayableStatusEnum.PAID or payable.payout_id is not None:
+        raise _conflict(f"Payable {payable_id} is already paid / in a payout", "PAYABLE_IN_PAYOUT")
+    _apply_advances(db, payable)
+    released = claims_service.release_claim_hold_if_clear(db, payable_id)
+    if released:
+        payable = _locked_payable(db, payable_id)
+    return payable, released
 
 
 # ---------------------------------------------------------------------------
@@ -586,11 +657,75 @@ def _check_method_allowed(method: PayoutMethodEnum) -> None:
             raise _bad_request("Mock payouts are disabled in production", "MOCK_PAYOUT_DISABLED")
 
 
-def _dispatch(db: Session, payout: Payout, provider_name: Optional[str], user_id: Optional[int]) -> List[Dict[str, Any]]:
-    provider = get_payout_provider(payout.method, provider_name)
+def _resolve_provider(method: PayoutMethodEnum, provider_name: Optional[str]) -> PayoutProvider:
+    try:
+        return get_payout_provider(method, provider_name)
+    except ProviderConfigurationError as exc:
+        raise _bad_request(str(exc), "PAYOUT_PROVIDER_UNAVAILABLE")
+
+
+@dataclass
+class PayoutTarget:
+    """Where one payout goes: resolved before any row is written."""
+
+    method: PayoutMethodEnum
+    provider: PayoutProvider
+    payout_account_id: Optional[int]
+    destination: Optional[dict]
+    override_note: Optional[str]
+
+
+def _payout_target(
+    db: Session,
+    transporter_id: int,
+    method: Optional[PayoutMethodEnum],
+    provider_name: Optional[str],
+    payout_account_id: Optional[int],
+    destination: Optional[dict],
+    destination_note: Optional[str],
+) -> PayoutTarget:
+    """
+    Default: the transporter's VERIFIED payout account (the default one, or the given
+    payout_account_id). CS may instead type a destination, with an audit note. Cash / mock need none.
+    """
+    note = (destination_note or "").strip() or None
+    if method in (PayoutMethodEnum.CASH, PayoutMethodEnum.MOCK):
+        _check_method_allowed(method)
+        return PayoutTarget(method, _resolve_provider(method, provider_name), None, destination, note)
+    if destination:
+        if method is None:
+            raise _bad_request("method is required with a destination override", "PAYOUT_METHOD_REQUIRED")
+        if len(note or "") < finance_settings.payout_destination_override_min_note:
+            raise _bad_request(
+                f"A destination override needs an audit note of at least "
+                f"{finance_settings.payout_destination_override_min_note} characters",
+                "DESTINATION_OVERRIDE_NOTE_REQUIRED",
+            )
+        dest = accounts.override_destination(method, destination)
+        return PayoutTarget(method, _resolve_provider(method, provider_name), None, dest, note[:500])
+    account = accounts.resolve_payout_account(db, transporter_id, method, payout_account_id)
+    return PayoutTarget(account.method, _resolve_provider(account.method, provider_name), account.id,
+                        accounts.account_snapshot(account), None)
+
+
+def _dispatch(db: Session, payout: Payout, provider: PayoutProvider, user_id: Optional[int]) -> List[Dict[str, Any]]:
+    """
+    Local providers (manual / mock / bank_file) run inside the caller's transaction. Remote providers
+    are NOT called here: the payout stays PENDING and the caller submits it after commit with
+    payout_rails_service.submit_payouts (PENDING -> PROCESSING committed before the HTTP call).
+    """
     payout.provider = provider.name
     db.flush()
-    result = provider.send(payout)
+    if provider.is_remote:
+        return []
+    try:
+        destination = accounts.destination_for_payout(db, payout)
+    except accounts.DestinationUnavailable as exc:
+        _finalize_failed(db, payout, str(exc), user_id)
+        return []
+    result = provider.send(payout, destination)
+    if result.provider_status:
+        payout.provider_status = result.provider_status[:100]
     if result.status == PayoutStatusEnum.SENT:
         return _finalize_sent(db, payout, result.provider_reference, user_id)
     if result.status == PayoutStatusEnum.FAILED:
@@ -598,23 +733,41 @@ def _dispatch(db: Session, payout: Payout, provider_name: Optional[str], user_id
         return []
     if result.provider_reference:
         payout.provider_reference = result.provider_reference
-        db.flush()
+    db.flush()
     return []
+
+
+def needs_remote_submit(payout: Payout) -> bool:
+    """True when the endpoint must call payout_rails_service.submit_payouts after commit."""
+    if payout.status != PayoutStatusEnum.PENDING:
+        return False
+    try:
+        from src.services.payout_providers import get_provider_by_name
+
+        return get_provider_by_name(payout.provider).is_remote
+    except ProviderConfigurationError:
+        return False
 
 
 def create_settlement_payouts(
     db: Session,
     payable_ids: List[int],
-    method: PayoutMethodEnum,
+    method: Optional[PayoutMethodEnum],
     user_id: Optional[int],
     provider_name: Optional[str] = None,
     destination: Optional[dict] = None,
+    destination_note: Optional[str] = None,
+    payout_account_id: Optional[int] = None,
 ) -> Tuple[List[Payout], List[Dict[str, Any]]]:
     """
     Create one PENDING payout per transporter for the given APPROVED payables and hand each to
-    the payout provider. Returns (payouts, notification messages to publish after commit).
+    the payout provider. Each payout goes to the transporter's VERIFIED payout account (method None =
+    the default account's method) unless CS gives a destination override with an audit note.
+    Remote providers are submitted by the caller after commit (see needs_remote_submit).
+    Returns (payouts, notification messages to publish after commit).
     """
-    _check_method_allowed(method)
+    if method is not None:
+        _check_method_allowed(method)
     payables = _lock_many(db, TransporterPayable, payable_ids)
     found = {p.id for p in payables}
     missing = set(payable_ids) - found
@@ -644,13 +797,19 @@ def create_settlement_payouts(
 
     by_transporter: Dict[int, List[TransporterPayable]] = defaultdict(list)
     for p in payables:
-        _apply_advances(db, p)  # pick up any advance disbursed since approval
+        _apply_advances(db, p)  # pick up any advance / claim deduction since approval
+        if _has_open_claims(db, p.ship_item_id):
+            raise _conflict(f"Payable {p.id} has an open claim", "PAYABLE_HAS_OPEN_CLAIM")
         by_transporter[p.organization_id].append(p)
-    if destination and len(by_transporter) > 1:
+    if (destination or payout_account_id) and len(by_transporter) > 1:
         raise _bad_request(
-            "A destination account can only be given for payables of a single transporter",
+            "A destination / payout account can only be given for payables of a single transporter",
             "DESTINATION_MULTIPLE_TRANSPORTERS",
         )
+    targets = {
+        tid: _payout_target(db, tid, method, provider_name, payout_account_id, destination, destination_note)
+        for tid in sorted(by_transporter)
+    }
 
     batch_reference = f"B{utcnow().strftime('%Y%m%d%H%M%S')}"
     payouts: List[Payout] = []
@@ -662,15 +821,18 @@ def create_settlement_payouts(
                 f"Payout amount for transporter {transporter_id} is {amount}; nothing to pay",
                 "PAYOUT_AMOUNT_NOT_POSITIVE",
             )
+        target = targets[transporter_id]
         payout = Payout(
             organization_id=transporter_id,
             batch_reference=batch_reference,
             purpose=PayoutPurposeEnum.SETTLEMENT,
             amount=amount,
             currency=items[0].currency,
-            method=method,
-            provider="manual",
-            destination=destination,
+            method=target.method,
+            provider=target.provider.name,
+            destination=target.destination,
+            payout_account_id=target.payout_account_id,
+            destination_override_note=target.override_note,
             status=PayoutStatusEnum.PENDING,
             created_by_user_id=user_id,
             covered_payable_ids=[p.id for p in items],
@@ -681,13 +843,13 @@ def create_settlement_payouts(
         for p in items:
             p.payout_id = payout.id
         db.flush()
-        messages.extend(_dispatch(db, payout, provider_name, user_id))
+        messages.extend(_dispatch(db, payout, target.provider, user_id))
         payouts.append(payout)
     return payouts, messages
 
 
 def _finalize_sent(db: Session, payout: Payout, provider_reference: Optional[str], user_id: Optional[int]) -> List[Dict[str, Any]]:
-    """Caller holds the payout lock and has checked it is PENDING."""
+    """Caller holds the payout lock and has checked it is PENDING or PROCESSING."""
     now = utcnow()
     payout.status = PayoutStatusEnum.SENT
     payout.sent_at = now
@@ -767,20 +929,34 @@ def _finalize_failed(db: Session, payout: Payout, reason: str, user_id: Optional
 def mark_payout_sent(
     db: Session, payout_id: int, provider_reference: Optional[str], user_id: Optional[int]
 ) -> Tuple[Payout, List[Dict[str, Any]]]:
+    """PENDING / PROCESSING -> SENT (CS confirmation, signed callback or reconciliation). Row-locked."""
     payout = _lock(db, Payout, payout_id)
     if payout is None:
         raise _not_found(f"Payout {payout_id} not found", "PAYOUT_NOT_FOUND")
-    if payout.status != PayoutStatusEnum.PENDING:
-        raise _conflict(f"Payout {payout_id} is {payout.status.value}, not pending", "PAYOUT_NOT_PENDING")
+    if payout.status not in IN_FLIGHT_PAYOUT_STATUSES:
+        raise _conflict(f"Payout {payout_id} is {payout.status.value}, not pending/processing", "PAYOUT_NOT_PENDING")
     return payout, _finalize_sent(db, payout, provider_reference, user_id)
 
 
-def mark_payout_failed(db: Session, payout_id: int, reason: str, user_id: Optional[int]) -> Payout:
+def mark_payout_failed(
+    db: Session, payout_id: int, reason: str, user_id: Optional[int], confirm_not_paid: bool = False
+) -> Payout:
+    """
+    PENDING -> FAILED, or PROCESSING -> FAILED when the caller confirms no money left (CS checked the
+    provider / bank; callbacks and reconciliation pass True on a definite provider failure).
+    The covered payables are released so they can be paid by a new payout.
+    """
     payout = _lock(db, Payout, payout_id)
     if payout is None:
         raise _not_found(f"Payout {payout_id} not found", "PAYOUT_NOT_FOUND")
-    if payout.status != PayoutStatusEnum.PENDING:
-        raise _conflict(f"Payout {payout_id} is {payout.status.value}, not pending", "PAYOUT_NOT_PENDING")
+    if payout.status == PayoutStatusEnum.PROCESSING and not confirm_not_paid:
+        raise _conflict(
+            f"Payout {payout_id} is processing at {payout.provider}; confirm with the provider that no money "
+            "was sent and retry with confirm_not_paid=true",
+            "PAYOUT_PROCESSING",
+        )
+    if payout.status not in IN_FLIGHT_PAYOUT_STATUSES:
+        raise _conflict(f"Payout {payout_id} is {payout.status.value}, not pending/processing", "PAYOUT_NOT_PENDING")
     _finalize_failed(db, payout, reason, user_id)
     return payout
 
@@ -933,12 +1109,15 @@ def reject_fuel_advance(db: Session, advance_id: int, user_id: Optional[int], re
 def disburse_fuel_advance(
     db: Session,
     advance_id: int,
-    method: PayoutMethodEnum,
+    method: Optional[PayoutMethodEnum],
     user_id: Optional[int],
     provider_name: Optional[str] = None,
     destination: Optional[dict] = None,
+    destination_note: Optional[str] = None,
+    payout_account_id: Optional[int] = None,
 ) -> Tuple[FuelAdvance, Payout, List[Dict[str, Any]]]:
-    _check_method_allowed(method)
+    if method is not None:
+        _check_method_allowed(method)
     adv = _lock(db, FuelAdvance, advance_id)
     if adv is None:
         raise _not_found(f"Fuel advance {advance_id} not found", "FUEL_ADVANCE_NOT_FOUND")
@@ -953,14 +1132,18 @@ def disburse_fuel_advance(
         raise _conflict("The ship item's payable is already being paid; the advance can't be deducted",
                         "PAYABLE_IN_PAYOUT")
 
+    target = _payout_target(db, adv.organization_id, method, provider_name, payout_account_id, destination,
+                            destination_note)
     payout = Payout(
         organization_id=adv.organization_id,
         purpose=PayoutPurposeEnum.FUEL_ADVANCE,
         amount=q2(adv.approved_amount),
         currency=adv.currency,
-        method=method,
-        provider="manual",
-        destination=destination,
+        method=target.method,
+        provider=target.provider.name,
+        destination=target.destination,
+        payout_account_id=target.payout_account_id,
+        destination_override_note=target.override_note,
         status=PayoutStatusEnum.PENDING,
         created_by_user_id=user_id,
         fuel_advance_id=adv.id,
@@ -970,9 +1153,9 @@ def disburse_fuel_advance(
     db.flush()
     payout.reference = f"{finance_settings.payout_reference_prefix}-{payout.id:06d}"
     adv.payout_id = payout.id
-    adv.disbursement_method = method
+    adv.disbursement_method = target.method
     db.flush()
-    messages = _dispatch(db, payout, provider_name, user_id)
+    messages = _dispatch(db, payout, target.provider, user_id)
     return adv, payout, messages
 
 
@@ -1030,9 +1213,10 @@ def build_transporter_statement(
         "gross_earned": _sum(p.gross_amount for p in payables),
         "commission_deducted": _sum(p.commission_deducted for p in payables),
         "fuel_advance_deducted": _sum(p.fuel_advance_deducted for p in payables),
+        "claim_deducted": _sum((p.claim_deducted or 0) for p in payables),
         "net_earned": _sum(p.net_amount for p in payables),
         "paid_out": _sum(p.amount for p in payouts if p.status == PayoutStatusEnum.SENT),
-        "pending_payouts": _sum(p.amount for p in payouts if p.status == PayoutStatusEnum.PENDING),
+        "pending_payouts": _sum(p.amount for p in payouts if p.status in IN_FLIGHT_PAYOUT_STATUSES),
         "outstanding_payables": q2(outstanding),
         "advances_not_yet_deducted": q2(undeducted_adv),
         "balance_due": q2(Decimal(str(outstanding)) - Decimal(str(undeducted_adv))),
@@ -1075,6 +1259,30 @@ def run_payout_sla_check(db: Session, now: Optional[datetime] = None) -> Tuple[D
             payable = on_ship_item_delivered(db, item_id, delivered_at=item.updated_at if item else None)
             messages.extend(getattr(payable, "_pending_messages", []))
             counts["backfilled"] += 1
+
+    counts["claim_deductions_applied"] = 0
+    try:
+        from src.services import claims_service
+
+        held = db.scalars(
+            select(TransporterPayable.id).where(
+                TransporterPayable.deleted.is_(False),
+                TransporterPayable.status == PayableStatusEnum.ON_HOLD,
+                TransporterPayable.payout_id.is_(None),
+            ).limit(500)
+        ).all()
+        for pid in held:
+            payable = _lock(db, TransporterPayable, pid)
+            if payable is None or claims_service.pending_claim_deductions(db, payable.ship_item_id) <= 0:
+                continue
+            try:
+                with db.begin_nested():
+                    apply_claim_deductions(db, pid)
+                counts["claim_deductions_applied"] += 1
+            except Exception as exc:
+                _log().error(f"payout_sla_check: payable {pid}: claim deduction failed: {type(exc).__name__}")
+    except Exception as exc:  # never block the SLA check on the claims sweep
+        _log().error(f"payout_sla_check: claim deduction sweep failed: {type(exc).__name__}: {exc}")
 
     breached = db.scalars(
         select(TransporterPayable)

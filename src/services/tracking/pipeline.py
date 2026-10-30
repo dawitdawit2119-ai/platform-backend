@@ -30,7 +30,7 @@ from src.domain.enums.tracking import (
     TruckAlertTypeEnum,
 )
 from src.domain.ship_status import ACTIVE_SHIP_STATUSES
-from src.models.models import Ship, ShipItem
+from src.models.models import Ship, ShipItem, Truck
 from src.models.tracking import ShipItemEta, ShipmentMilestone, TruckTrackingState
 from src.services.tracking.alerts import ActiveItem, AlertBook, alert_notification, milestone_notification
 from src.services.tracking.eta import (
@@ -99,8 +99,16 @@ _STATE_COLUMNS = (
     "ship_item_id", "last_location_log_id", "last_gps_time", "last_latitude", "last_longitude",
     "current_geofence_id", "geofence_entered_at", "outside_count", "outside_since", "outside_latitude",
     "outside_longitude", "stationary_since", "stationary_latitude", "stationary_longitude",
-    "stationary_in_geofence", "off_corridor_count", "off_corridor_since",
+    "stationary_in_geofence", "off_corridor_count", "off_corridor_since", "trip_started_at",
 )
+
+# Latest GPS time per truck (index ix_location_log_truck_id_gps_time: one backward index probe per truck)
+_LAST_GPS_SQL = text("""
+SELECT t.truck_id,
+       (SELECT max(ll.gps_time) FROM location_log ll
+         WHERE ll.truck_id = t.truck_id AND ll.deleted = false) AS last_gps_time
+FROM unnest(CAST(:truck_ids AS bigint[])) AS t(truck_id)
+""")
 
 
 @dataclass
@@ -123,6 +131,7 @@ class _State:
     stationary_in_geofence: bool = False
     off_corridor_count: int = 0
     off_corridor_since: Optional[datetime] = None
+    trip_started_at: Optional[datetime] = None
 
     def as_row(self) -> Dict[str, Any]:
         return {"truck_id": self.truck_id, **{c: getattr(self, c) for c in _STATE_COLUMNS}}
@@ -153,8 +162,10 @@ def load_active_items(db: Session) -> List[ActiveItem]:
         select(
             ShipItem.id, ShipItem.ship_id, ShipItem.truck_id, ShipItem.driver_id, ShipItem.transporter_id,
             ShipItem.status, Ship.organization_id, Ship.tracking_number, Ship.delivery_date, Ship.origin, Ship.destination,
+            Truck.plate_number,
         )
         .join(Ship, Ship.id == ShipItem.ship_id)
+        .outerjoin(Truck, Truck.id == ShipItem.truck_id)
         .where(
             ShipItem.status.in_(ACTIVE_ITEM_STATUSES),
             ShipItem.truck_id.is_not(None),
@@ -168,6 +179,7 @@ def load_active_items(db: Session) -> List[ActiveItem]:
             ship_item_id=r.id, ship_id=r.ship_id, truck_id=r.truck_id, driver_id=r.driver_id,
             transporter_id=r.transporter_id, shipper_org_id=r.organization_id, tracking_number=r.tracking_number,
             status=r.status, delivery_date=as_aware(r.delivery_date), origin=r.origin, destination=r.destination,
+            plate_number=r.plate_number,
         )
         for r in rows
     ]
@@ -294,6 +306,83 @@ def _process_point(ctx: _RunContext, st: _State, items: List[ActiveItem], p, che
 
 
 # ---------------------------------------------------------------------------
+# GPS offline
+# ---------------------------------------------------------------------------
+
+@dataclass
+class GpsOfflineCheck:
+    offline: bool
+    since: Optional[datetime]          # last GPS point, or trip start when nothing came since then
+    never_reported: bool               # no point at all since the trip started
+    minutes: float                     # minutes since the last point (or since trip start)
+
+
+def gps_offline_status(now: datetime, last_gps: Optional[datetime], trip_started_at: Optional[datetime],
+                       threshold_minutes: float) -> GpsOfflineCheck:
+    """
+    Pure decision. The clock starts at the later of the last GPS point and the trip start, so a
+    freshly started item gets the full grace period and a truck that never reported since the
+    trip started is caught too.
+    """
+    never = last_gps is None or (trip_started_at is not None and last_gps < trip_started_at)
+    refs = [t for t in (last_gps, trip_started_at) if t is not None]
+    if not refs:
+        return GpsOfflineCheck(False, None, never, 0.0)
+    ref = max(refs)
+    since = trip_started_at if (never and trip_started_at is not None) else last_gps
+    minutes = max((now - (last_gps or trip_started_at)).total_seconds() / 60, 0.0)
+    offline = (now - ref).total_seconds() / 60 >= threshold_minutes
+    return GpsOfflineCheck(offline, since or ref, never, minutes)
+
+
+def _check_gps_offline(ctx: "_RunContext", by_truck: Dict[int, List[ActiveItem]], states: Dict[int, "_State"]) -> int:
+    """Raise / resolve GPS_OFFLINE alerts for every active truck. Returns how many trucks are offline."""
+    s = tracking_settings
+    if not s.gps_offline_enabled or not by_truck:
+        return 0
+    truck_ids = list(by_truck)
+    latest = {
+        r.truck_id: as_aware(r.last_gps_time)
+        for r in ctx.db.execute(_LAST_GPS_SQL, {"truck_ids": truck_ids}).all()
+    }
+
+    checks: Dict[int, GpsOfflineCheck] = {}
+    for truck_id in truck_ids:
+        st = states[truck_id]
+        last = max([t for t in (latest.get(truck_id), st.last_gps_time) if t is not None], default=None)
+        checks[truck_id] = gps_offline_status(ctx.now, last, st.trip_started_at, s.gps_offline_minutes)
+
+    offline_ids = [t for t, c in checks.items() if c.offline]
+    guard = s.gps_offline_outage_min_trucks
+    if guard and len(truck_ids) >= guard and len(offline_ids) == len(truck_ids):
+        logger.warning(f"tracking pipeline: all {len(truck_ids)} active trucks look offline; "
+                       f"assuming a GPS provider / poller outage, no GPS_OFFLINE alerts raised")
+        return len(offline_ids)
+
+    for truck_id, check in checks.items():
+        items = by_truck[truck_id]
+        if check.offline:
+            st = states[truck_id]
+            sev = AlertSeverityEnum.HIGH if check.minutes >= s.gps_offline_high_minutes else AlertSeverityEnum.MEDIUM
+            last = latest.get(truck_id)
+            details = {
+                "last_gps_time": last.isoformat() if last else None,
+                "trip_started_at": st.trip_started_at.isoformat() if st.trip_started_at else None,
+                "never_reported": check.never_reported,
+                "minutes": round(check.minutes),
+                "threshold_minutes": s.gps_offline_minutes,
+            }
+            lat, lng = (None, None) if check.never_reported else (st.last_latitude, st.last_longitude)
+            _raise(ctx, items, TruckAlertTypeEnum.GPS_OFFLINE, sev, check.since or ctx.now, lat, lng, details)
+        else:
+            back_at = latest.get(truck_id) or ctx.now
+            for it in items:
+                if ctx.alerts.has_open(it.ship_item_id, TruckAlertTypeEnum.GPS_OFFLINE):
+                    ctx.alerts.resolve(it.ship_item_id, TruckAlertTypeEnum.GPS_OFFLINE, back_at)
+    return len(offline_ids)
+
+
+# ---------------------------------------------------------------------------
 # Writes
 # ---------------------------------------------------------------------------
 
@@ -360,13 +449,16 @@ def process_new_locations(db: Session) -> List[dict]:
         primary = by_truck[truck_id][0]
         st = states.get(truck_id)
         if st is None:
-            st = states[truck_id] = _State(truck_id=truck_id, ship_item_id=primary.ship_item_id)
+            st = states[truck_id] = _State(truck_id=truck_id, ship_item_id=primary.ship_item_id, trip_started_at=now)
             since = lookback_since
         elif st.ship_item_id != primary.ship_item_id:
             st.reset_trip(primary.ship_item_id)      # new trip: fresh detectors, keep cursor
+            st.trip_started_at = now
             since = lookback_since
         else:
             since = _EPOCH
+        if st.trip_started_at is None:               # rows created before trip_started_at existed
+            st.trip_started_at = now
         route = route_for(primary)
         cursors.append(st.last_location_log_id or 0)
         sinces.append(since)
@@ -414,6 +506,8 @@ def process_new_locations(db: Session) -> List[dict]:
                 "occurred_at": as_aware(row.occurred_at).isoformat(),
             }))
 
+    offline = _check_gps_offline(ctx, by_truck, states)
+
     _upsert_states(db, touched)
 
     # --- ETA for items whose truck reported new points; late check for every active item ---
@@ -457,7 +551,7 @@ def process_new_locations(db: Session) -> List[dict]:
     db.commit()
     logger.info(
         f"tracking pipeline: trucks={len(truck_ids)} points={len(points)} milestones={len(inserted)} "
-        f"etas={len(last_positions)} notifications={len(ctx.messages)}"
+        f"etas={len(last_positions)} gps_offline={offline} notifications={len(ctx.messages)}"
     )
     return ctx.messages
 

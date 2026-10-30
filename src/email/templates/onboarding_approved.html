@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Your account is approved</h2>
+
+<p>Hello {{ contact_name }},</p>
+
+<p>Good news: <strong>{{ organization_name }}</strong> has been verified and approved. You now have full access to the platform.</p>
+
+<p><a href="{{ login_url }}">Sign in</a></p>
+{% endblock %}

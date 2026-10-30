@@ -68,6 +68,14 @@ class TrackingSettings(BaseSettings):
     # --- Alerts ---
     alert_debounce_minutes: int = 360             # max one alert per type per ship item per window
 
+    # --- GPS offline (no point for N minutes, or none since the pipeline first saw the trip) ---
+    gps_offline_enabled: bool = True
+    gps_offline_minutes: int = 60
+    gps_offline_high_minutes: int = 360           # offline this long when raised -> HIGH severity
+    # When at least this many active trucks are ALL offline, assume the GPS provider / our poller is
+    # down and raise nothing (logged instead). 0 disables the guard.
+    gps_offline_outage_min_trucks: int = 5
+
     # --- ETA ---
     default_corridor_speed_kmh: float = 40.0
     eta_recent_points: int = 30

@@ -11,7 +11,8 @@ token) and the services re-check ownership on every ship / ship item id. Foreign
 """
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+import asyncio
+from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal
 from typing import List, Optional
 
@@ -19,6 +20,20 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.responses import Response
 
 from src.api.schemas.finance import (
+    BankBatchCreate,
+    BankBatchMarkSent,
+    BankBatchPaginatedResponse,
+    BankBatchResponse,
+    BankOption,
+    NextPayoutEstimate,
+    PayoutAccountCreate,
+    PayoutAccountCsCreate,
+    PayoutAccountDetailResponse,
+    PayoutAccountDisable,
+    PayoutAccountPaginatedResponse,
+    PayoutAccountResponse,
+    PayoutAccountVerify,
+    PayoutSummaryResponse,
     CreditTermsResponse,
     CreditTermsUpsert,
     FuelAdvanceAllowanceResponse,
@@ -65,6 +80,9 @@ from src.core.security.dependencies import (
     transporter_only,
 )
 from src.domain.enums.finance import (
+    ETHIOPIAN_BANK_NAMES,
+    PayoutAccountStatusEnum,
+    PayoutMethodEnum,
     FuelAdvanceStatusEnum,
     PayableStatusEnum,
     PayoutPurposeEnum,
@@ -76,6 +94,8 @@ from src.models.finance import (
     FuelAdvance,
     InsuranceProduct,
     Payout,
+    PayoutAccount,
+    PayoutBankBatch,
     QuoteAcceptance,
     ShipInsurance,
     ShipperInvoice,
@@ -87,6 +107,8 @@ from src.repositories.dependencies import get_tenant_aware_repository, get_user_
 from src.repositories.finance_repository import (
     FuelAdvanceRepository,
     InsuranceProductRepository,
+    PayoutAccountRepository,
+    PayoutBankBatchRepository,
     PayoutRepository,
     QuoteAcceptanceRepository,
     ShipInsuranceRepository,
@@ -94,6 +116,8 @@ from src.repositories.finance_repository import (
     ShipperInvoiceRepository,
     TransporterPayableRepository,
 )
+from src.services import payout_account_service as payout_accounts
+from src.services import payout_rails_service as rails
 from src.services import quote_service as quotes
 from src.services import settlement_service as ledger
 
@@ -110,6 +134,8 @@ cs_advance_repo = get_user_aware_repository(FuelAdvanceRepository)
 cs_product_repo = get_user_aware_repository(InsuranceProductRepository)
 cs_ship_insurance_repo = get_user_aware_repository(ShipInsuranceRepository)
 cs_acceptance_repo = get_user_aware_repository(QuoteAcceptanceRepository)
+cs_account_repo = get_user_aware_repository(PayoutAccountRepository)
+cs_bank_batch_repo = get_user_aware_repository(PayoutBankBatchRepository)
 
 # Shipper / transporter: scoped to organization_id from the token
 tenant_invoice_repo = get_tenant_aware_repository(ShipperInvoiceRepository)
@@ -117,6 +143,7 @@ tenant_payable_repo = get_tenant_aware_repository(TransporterPayableRepository)
 tenant_payout_repo = get_tenant_aware_repository(PayoutRepository)
 tenant_advance_repo = get_tenant_aware_repository(FuelAdvanceRepository)
 tenant_ship_insurance_repo = get_tenant_aware_repository(ShipInsuranceRepository)
+tenant_account_repo = get_tenant_aware_repository(PayoutAccountRepository)
 # Products are platform-wide (no organization_id): plain read access for shippers
 shipper_product_repo = get_user_aware_repository(InsuranceProductRepository)
 
@@ -154,6 +181,28 @@ def _paginated(cls, item_schema, result):
         per_page=per_page,
         pages=pages,
     )
+
+
+async def _submit_remote(db, payouts: List[Payout], user_id: Optional[int]) -> List[dict]:
+    """
+    After commit: hand PENDING remote payouts (telebirr / cbe_birr) to their provider. Each is moved to
+    PROCESSING and committed before the HTTP call, so it can never be submitted twice. Runs in a worker
+    thread (sync HTTP); the session is not used concurrently.
+    """
+    ids = rails.payouts_needing_submit(payouts)
+    if not ids:
+        return []
+    _, messages = await asyncio.to_thread(rails.submit_payouts, db, ids, user_id)
+    return messages
+
+
+def _reload_payouts(db, ids: List[int]) -> List[Payout]:
+    from sqlalchemy import select
+
+    if not ids:
+        return []
+    db.expire_all()
+    return list(db.scalars(select(Payout).where(Payout.id.in_(ids)).order_by(Payout.id)).all())
 
 
 def _unpaid_payable_conditions(overdue: Optional[bool], due: Optional[bool]):
@@ -244,7 +293,12 @@ async def cs_create_payout_batch(
     user: dict = Depends(get_current_user),
     sqs_client: SQSClient = Depends(get_sqs_client),
 ):
-    """One payout per transporter for the given APPROVED payables, handed to the payout provider."""
+    """
+    One payout per transporter for the given APPROVED payables, to each transporter's VERIFIED default
+    payout account (or `payout_account_id`; or a CS `destination` override with `destination_note`).
+    Remote providers (Telebirr / CBE Birr) are submitted right after commit; bank_file payouts wait for
+    a bank batch (`POST /payout-bank-batches`); manual payouts wait for mark-sent.
+    """
     with unit_of_work(repo) as db:
         payouts, messages = ledger.create_settlement_payouts(
             db,
@@ -253,8 +307,12 @@ async def cs_create_payout_batch(
             user_id=_user_id(user),
             provider_name=payload.provider,
             destination=payload.destination,
+            destination_note=payload.destination_note,
+            payout_account_id=payload.payout_account_id,
         )
-        result = [PayoutResponse.model_validate(p) for p in payouts]
+        ids = [p.id for p in payouts]
+    messages += await _submit_remote(repo.db, payouts, _user_id(user))
+    result = [PayoutResponse.model_validate(p) for p in _reload_payouts(repo.db, ids)]
     await _publish(sqs_client, messages)
     return GenericCUDResponse(success_message=f"{len(result)} payout(s) created", result=result)
 
@@ -312,9 +370,209 @@ def cs_mark_payout_failed(
     user: dict = Depends(get_current_user),
 ):
     with unit_of_work(repo) as db:
-        payout = ledger.mark_payout_failed(db, payout_id, payload.reason, _user_id(user))
+        payout = ledger.mark_payout_failed(db, payout_id, payload.reason, _user_id(user), payload.confirm_not_paid)
         result = PayoutResponse.model_validate(payout)
     return GenericCUDResponse(success_message=f"Payout {payout_id} marked failed", result=result)
+
+
+@cs_router.post("/payouts/{payout_id}/submit", response_model=GenericCUDResponse)
+async def cs_submit_payout(
+    payout_id: int,
+    repo: PayoutRepository = Depends(cs_payout_repo),
+    user: dict = Depends(get_current_user),
+    sqs_client: SQSClient = Depends(get_sqs_client),
+):
+    """Submit a PENDING remote payout now (normally automatic). PROCESSING / SENT payouts are never resubmitted."""
+    payout = repo.get_or_none(payout_id)
+    if payout is None:
+        raise _not_found("Payout", "PAYOUT_NOT_FOUND")
+    if not ledger.needs_remote_submit(payout):
+        raise CustomHTTPException(status.HTTP_409_CONFLICT,
+                                  f"Payout {payout_id} is {payout.status.value} at {payout.provider}; nothing to submit",
+                                  code="PAYOUT_NOT_SUBMITTABLE")
+    repo.db.rollback()
+    outcome, messages = await asyncio.to_thread(rails.submit_payout, repo.db, payout_id, _user_id(user))
+    await _publish(sqs_client, messages)
+    result = PayoutResponse.model_validate(_reload_payouts(repo.db, [payout_id])[0])
+    return GenericCUDResponse(success_message=f"Payout {payout_id} submitted: {outcome}", result=result)
+
+
+@cs_router.get("/payout-summary", response_model=PayoutSummaryResponse)
+def cs_payout_summary(
+    day: Optional[date] = Query(None, description="Local (Africa/Addis_Ababa) day; default today"),
+    repo: PayoutRepository = Depends(cs_payout_repo),
+):
+    """Count / amount per method and status for the day (created, sent, failed) + what is in flight now."""
+    return PayoutSummaryResponse(**rails.daily_payout_summary(repo.db, day))
+
+
+@cs_router.post("/payables/{payable_id}/apply-claim-deductions", response_model=GenericCUDResponse)
+def cs_apply_claim_deductions(payable_id: int, repo: TransporterPayableRepository = Depends(cs_payable_repo)):
+    """Apply approved claim deductions to the payable and release its claim hold when no claim blocks it."""
+    with unit_of_work(repo) as db:
+        payable, released = ledger.apply_claim_deductions(db, payable_id)
+        result = PayableResponse.model_validate(payable)
+    msg = "released from claim hold" if released else "deductions applied"
+    return GenericCUDResponse(success_message=f"Payable {payable_id}: {msg}", result=result)
+
+
+# =============================================================================
+# CS: payout accounts (verification, four-eyes)
+# =============================================================================
+@cs_router.get("/payout-accounts/banks", response_model=List[BankOption])
+def cs_list_banks():
+    return [BankOption(code=c, name=n) for c, n in ETHIOPIAN_BANK_NAMES.items()]
+
+
+@cs_router.get("/payout-accounts", response_model=PayoutAccountPaginatedResponse)
+def cs_list_payout_accounts(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    status_: Optional[PayoutAccountStatusEnum] = Query(None, alias="status"),
+    transporter_id: Optional[int] = Query(None),
+    method: Optional[PayoutMethodEnum] = Query(None),
+    repo: PayoutAccountRepository = Depends(cs_account_repo),
+):
+    conds = []
+    if status_ is not None:
+        conds.append(PayoutAccount.status == status_)
+    if transporter_id is not None:
+        conds.append(PayoutAccount.organization_id == transporter_id)
+    if method is not None:
+        conds.append(PayoutAccount.method == method)
+    items, total, page, per_page, pages = repo.paginated_where(page, per_page, conds)
+    return PayoutAccountPaginatedResponse(items=[PayoutAccountResponse.from_model(a) for a in items],
+                                          total=total, page=page, per_page=per_page, pages=pages)
+
+
+@cs_router.get("/payout-accounts/{account_id}", response_model=PayoutAccountDetailResponse)
+def cs_get_payout_account(account_id: int, repo: PayoutAccountRepository = Depends(cs_account_repo)):
+    """Full account number / phone, for checking against the bank letter before verifying."""
+    account = repo.get_or_none(account_id)
+    if account is None:
+        raise _not_found("Payout account", "PAYOUT_ACCOUNT_NOT_FOUND")
+    return PayoutAccountDetailResponse.from_model(account)
+
+
+@cs_router.post("/payout-accounts", response_model=GenericCUDResponse, status_code=status.HTTP_201_CREATED)
+def cs_create_payout_account(
+    payload: PayoutAccountCsCreate,
+    repo: PayoutAccountRepository = Depends(cs_account_repo),
+    user: dict = Depends(get_current_user),
+):
+    """CS adds an account for a transporter. Another CS user must verify it (four-eyes)."""
+    with unit_of_work(repo) as db:
+        account = payout_accounts.create_account(
+            db, payload.transporter_id, payload.method, payload.account_holder_name, payload.bank_code,
+            payload.account_number, payload.phone, _user_id(user), user.get("role"),
+        )
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message="Payout account added; awaiting verification", result=result)
+
+
+@cs_router.post("/payout-accounts/{account_id}/verify", response_model=GenericCUDResponse)
+def cs_verify_payout_account(
+    account_id: int,
+    payload: PayoutAccountVerify,
+    repo: PayoutAccountRepository = Depends(cs_account_repo),
+    user: dict = Depends(get_current_user),
+):
+    with unit_of_work(repo) as db:
+        account = payout_accounts.verify_account(db, account_id, _user_id(user), payload.note)
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message=f"Payout account {account_id} verified", result=result)
+
+
+@cs_router.post("/payout-accounts/{account_id}/disable", response_model=GenericCUDResponse)
+def cs_disable_payout_account(
+    account_id: int,
+    payload: PayoutAccountDisable,
+    repo: PayoutAccountRepository = Depends(cs_account_repo),
+    user: dict = Depends(get_current_user),
+):
+    with unit_of_work(repo) as db:
+        account = payout_accounts.disable_account(db, account_id, _user_id(user), payload.reason)
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message=f"Payout account {account_id} disabled", result=result)
+
+
+# =============================================================================
+# CS: bank batch files
+# =============================================================================
+@cs_router.post("/payout-bank-batches", response_model=GenericCUDResponse, status_code=status.HTTP_201_CREATED)
+async def cs_create_bank_batch(
+    payload: BankBatchCreate,
+    repo: PayoutBankBatchRepository = Depends(cs_bank_batch_repo),
+    user: dict = Depends(get_current_user),
+):
+    """
+    Put pending bank_file payouts into one upload file; they move to PROCESSING and can never be batched
+    again. Download with GET /payout-bank-batches/{id}/file, upload to the bank portal, then
+    POST /payout-bank-batches/{id}/mark-sent (or mark payouts individually).
+    """
+    with unit_of_work(repo) as db:
+        batch, failed_ids = rails.create_bank_batch(
+            db, _user_id(user), payload.payout_ids, payload.file_format.value if payload.file_format else None
+        )
+        result = {"batch": BankBatchResponse.model_validate(batch).model_dump(mode="json"),
+                  "failed_payout_ids": failed_ids}
+    return GenericCUDResponse(success_message=f"Bank batch {batch.batch_reference} created", result=result)
+
+
+@cs_router.get("/payout-bank-batches", response_model=BankBatchPaginatedResponse)
+def cs_list_bank_batches(
+    page: int = Query(1, ge=1),
+    per_page: int = Query(20, ge=1, le=100),
+    repo: PayoutBankBatchRepository = Depends(cs_bank_batch_repo),
+):
+    return _paginated(BankBatchPaginatedResponse, BankBatchResponse, repo.paginated_where(page, per_page))
+
+
+@cs_router.get("/payout-bank-batches/{batch_id}", response_model=BankBatchResponse)
+def cs_get_bank_batch(batch_id: int, repo: PayoutBankBatchRepository = Depends(cs_bank_batch_repo)):
+    batch = repo.get_or_none(batch_id)
+    if batch is None:
+        raise _not_found("Bank batch", "BANK_BATCH_NOT_FOUND")
+    return BankBatchResponse.model_validate(batch)
+
+
+@cs_router.get("/payout-bank-batches/{batch_id}/file")
+def cs_download_bank_batch(
+    batch_id: int,
+    repo: PayoutBankBatchRepository = Depends(cs_bank_batch_repo),
+    user: dict = Depends(get_current_user),
+):
+    """The upload file (contains full account numbers: handle as confidential). Every download is recorded."""
+    with unit_of_work(repo) as db:
+        batch, content, media_type, ext = rails.render_batch_file(db, batch_id, _user_id(user))
+        name, downloads, digest = batch.batch_reference, batch.download_count, batch.file_sha256
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f"attachment; filename={name}.{ext}",
+            "Cache-Control": "no-store",
+            "X-Batch-Sha256": digest,
+            "X-Download-Count": str(downloads),  # > 1: make sure the bank has not received it already
+        },
+    )
+
+
+@cs_router.post("/payout-bank-batches/{batch_id}/mark-sent", response_model=GenericCUDResponse)
+async def cs_mark_bank_batch_sent(
+    batch_id: int,
+    payload: BankBatchMarkSent,
+    repo: PayoutBankBatchRepository = Depends(cs_bank_batch_repo),
+    user: dict = Depends(get_current_user),
+    sqs_client: SQSClient = Depends(get_sqs_client),
+):
+    """Mark every processing payout of the batch sent with the bank reference (except rows the bank rejected)."""
+    with unit_of_work(repo) as db:
+        done, messages = rails.mark_bank_batch_sent(
+            db, batch_id, payload.provider_reference, _user_id(user), payload.exclude_payout_ids
+        )
+    await _publish(sqs_client, messages)
+    return GenericCUDResponse(success_message=f"{len(done)} payout(s) marked sent", result={"payout_ids": done})
 
 
 # =============================================================================
@@ -379,12 +637,17 @@ async def cs_disburse_fuel_advance(
     """Creates a FUEL_ADVANCE payout. Manual provider: confirm it with /payouts/{id}/mark-sent."""
     with unit_of_work(repo) as db:
         adv, payout, messages = ledger.disburse_fuel_advance(
-            db, advance_id, payload.method, _user_id(user), payload.provider, payload.destination
+            db, advance_id, payload.method, _user_id(user), payload.provider, payload.destination,
+            payload.destination_note, payload.payout_account_id,
         )
-        result = {
-            "fuel_advance": FuelAdvanceResponse.model_validate(adv).model_dump(mode="json"),
-            "payout": PayoutResponse.model_validate(payout).model_dump(mode="json"),
-        }
+        payout_id, adv_id = payout.id, adv.id
+    messages += await _submit_remote(repo.db, [payout], _user_id(user))
+    payout = _reload_payouts(repo.db, [payout_id])[0]
+    adv = repo.db.get(FuelAdvance, adv_id)
+    result = {
+        "fuel_advance": FuelAdvanceResponse.model_validate(adv).model_dump(mode="json"),
+        "payout": PayoutResponse.model_validate(payout).model_dump(mode="json"),
+    }
     await _publish(sqs_client, messages)
     return GenericCUDResponse(success_message=f"Fuel advance {advance_id} disbursement created", result=result)
 
@@ -593,6 +856,7 @@ def transporter_statement(
         payables=[PayableResponse.model_validate(p) for p in st.payables],
         fuel_advances=[FuelAdvanceResponse.model_validate(a) for a in st.fuel_advances],
         payouts=[PayoutResponse.model_validate(p) for p in st.payouts],
+        next_payout=NextPayoutEstimate(**rails.next_payout_estimate(repo.db, organization_id)),
     )
 
 
@@ -608,6 +872,64 @@ def transporter_statement_pdf(
     transporter = repo.db.get(Organization, organization_id)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
     return _pdf(render_statement_pdf(st, transporter, date_from, date_to), f"statement_{organization_id}_{stamp}.pdf")
+
+
+@transporter_router.get("/payout-accounts/banks", response_model=List[BankOption])
+def transporter_list_banks():
+    return [BankOption(code=c, name=n) for c, n in ETHIOPIAN_BANK_NAMES.items()]
+
+
+@transporter_router.get("/payout-accounts", response_model=List[PayoutAccountResponse])
+def transporter_list_payout_accounts(
+    include_disabled: bool = Query(False),
+    repo: PayoutAccountRepository = Depends(tenant_account_repo),
+):
+    conds = [] if include_disabled else [PayoutAccount.status != PayoutAccountStatusEnum.DISABLED]
+    return [PayoutAccountResponse.from_model(a)
+            for a in repo.list_where(conds, order_by=PayoutAccount.id.desc())]
+
+
+@transporter_router.post("/payout-accounts", response_model=GenericCUDResponse, status_code=status.HTTP_201_CREATED)
+def transporter_add_payout_account(
+    payload: PayoutAccountCreate,
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: PayoutAccountRepository = Depends(tenant_account_repo),
+    user: dict = Depends(get_current_user),
+):
+    """New accounts are pending until CS verifies them; only verified accounts receive payouts."""
+    with unit_of_work(repo) as db:
+        account = payout_accounts.create_account(
+            db, organization_id, payload.method, payload.account_holder_name, payload.bank_code,
+            payload.account_number, payload.phone, _user_id(user), user.get("role"),
+        )
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message="Payout account added; awaiting verification", result=result)
+
+
+@transporter_router.post("/payout-accounts/{account_id}/disable", response_model=GenericCUDResponse)
+def transporter_disable_payout_account(
+    account_id: int,
+    payload: PayoutAccountDisable,
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: PayoutAccountRepository = Depends(tenant_account_repo),
+    user: dict = Depends(get_current_user),
+):
+    with unit_of_work(repo) as db:
+        account = payout_accounts.disable_account(db, account_id, _user_id(user), payload.reason, organization_id)
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message=f"Payout account {account_id} disabled", result=result)
+
+
+@transporter_router.post("/payout-accounts/{account_id}/set-default", response_model=GenericCUDResponse)
+def transporter_set_default_payout_account(
+    account_id: int,
+    organization_id: int = Depends(get_current_user_tenant),
+    repo: PayoutAccountRepository = Depends(tenant_account_repo),
+):
+    with unit_of_work(repo) as db:
+        account = payout_accounts.set_default_account(db, account_id, organization_id)
+        result = PayoutAccountResponse.from_model(account)
+    return GenericCUDResponse(success_message=f"Payout account {account_id} is now the default", result=result)
 
 
 @transporter_router.get("/payables", response_model=PayablePaginatedResponse)

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>Registration attempt</h2>
+
+<p>Hello {{ contact_name }},</p>
+
+<p>Someone (hopefully you) tried to register a new company using this email address, but an account with this email already exists.</p>
+
+<p>You can <a href="{{ login_url }}">sign in</a> with your existing account. If you forgot your password, use "Forgot password" on the sign-in page.</p>
+
+<p>If this was not you, no action is needed. Your account has not been changed.</p>
+{% endblock %}

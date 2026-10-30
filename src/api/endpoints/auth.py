@@ -121,6 +121,8 @@ def login(
     response: Response,
     db: Session = Depends(get_db),
 ):
+    from src.core.exceptions import CustomHTTPException
+
     ip = get_client_ip(request)
     email_key = normalize_identifier(payload.email)
 
@@ -161,13 +163,33 @@ def login(
 
     clear_login_failures(db, email_key)
     record_attempt(db, action=ACTION_LOGIN, ip=ip, identifier=email_key, success=True)
+
+    # Self-registered organizations (see /onboarding). Only checked after the password was verified,
+    # so the distinct 403 can't be used to discover accounts. No onboarding row = CS-created = approved.
+    from src.domain.enums.onboarding import OnboardingStatusEnum
+    from src.services.onboarding_service import get_onboarding_status
+
+    onboarding_status = get_onboarding_status(db, user.organization_id)
+    if onboarding_status == OnboardingStatusEnum.EMAIL_UNVERIFIED:
+        db.commit()
+        raise CustomHTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "Please verify your email address first. Use the link we emailed you, or request a new one.",
+            code="EMAIL_NOT_VERIFIED",
+        )
+
     tokens = refresh_tokens.issue_tokens(
         db, user, user_agent=request.headers.get("user-agent"), ip=ip
     )
     db.commit()
 
     set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
-    return _token_response(user, tokens.access_token, tokens.refresh_token)
+    body = _token_response(user, tokens.access_token, tokens.refresh_token)
+    # Users of organizations still in onboarding may sign in, but business endpoints answer
+    # 403 ORGANIZATION_PENDING_APPROVAL until CS approves; the frontend routes them to onboarding.
+    body["onboarding_status"] = (onboarding_status or OnboardingStatusEnum.APPROVED).value
+    body["organization_approved"] = onboarding_status in (None, OnboardingStatusEnum.APPROVED)
+    return body
 
 
 @router.post(

@@ -21,7 +21,7 @@ from src.repositories.ship_item_document_repository import ShipItemDocumentRepos
 from src.repositories.ship_item_repository import ShipItemRepository
 from src.repositories.ship_repository import ShipRepository
 from src.repositories.dependencies import get_tenant_aware_repository,get_user_aware_repository
-from src.core.security.dependencies import get_current_user_tenant, shipper_only,cs_only, transporter_only, require_roles
+from src.core.security.dependencies import get_current_user, get_current_user_tenant, shipper_only,cs_only, transporter_only, require_roles
 from src.core.security.roles import Roles
 from src.repositories.truck_repository import TruckRepository
 from src.repositories.document_repository import DocumentRepository
@@ -38,6 +38,7 @@ from src.services.pricing_rules import get_returning_fee
 from src.services.compliance_calendar_service import is_driver_compliant, is_truck_compliant
 from src.services import demurrage_service, finance_hooks
 from src.services.tracking import hooks as tracking_hooks
+from src.services import ship_item_lifecycle
 
 router = APIRouter()
 
@@ -83,6 +84,13 @@ def get_transporter_ship_item(
             code="SHIP_ITEM_NOT_FOUND",
         )
     return ship_item
+
+
+def _user_id(current_user: dict):
+    try:
+        return int(current_user.get("sub"))
+    except (TypeError, ValueError):
+        return None
 
 
 def validate_document_belongs_to_ship_item(
@@ -576,37 +584,16 @@ async def assign_driver(
 async def mark_as_picked_up_ship_item(
     ship_item_id: int,
     organization_id: int = Depends(get_current_user_tenant),
+    current_user: dict = Depends(get_current_user),
     repo: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    ship_repo: ShipRepository = Depends(get_ship_repo),
     sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo)
 
-    if ship_item.status != ShipItemStatusEnum.STARTED:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Cannot mark ship item as picked up with status {ship_item.status.value}. Required status: started",
-            code="SHIP_ITEM_RESTRICTED_STATUS",
-        )
-
-    if not ship_item.truck_id or not ship_item.driver_id:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            "Truck and driver must be assigned before marking ship item as picked up",
-            code="SHIP_ITEM_TRUCK_DRIVER_REQUIRED",
-        )
-
-    with unit_of_work(repo, ship_repo):
-        ship_item = repo.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.PICKED_UP})
-        # Loaded at the port: stop the port demurrage clock (no-op without free-time setup)
-        picked_up_at = ship_item.updated_at
-        for container in ship_item.containers:
-            demurrage_service.on_container_gate_out(repo.db, container.id, picked_up_at)
-        old_status, new_status = sync_ship_status(ship_item.ship_id, ship_repo, repo)
-
-    tracking_hooks.on_ship_item_picked_up(repo.db, ship_item_id)
-    if old_status != new_status:
-        await on_ship_status_changed(ship_item.ship_id, old_status, new_status, sqs_client=sqs_client)
+    actor = ship_item_lifecycle.LifecycleActor.transporter_user(organization_id, _user_id(current_user))
+    outcome = ship_item_lifecycle.mark_picked_up(repo.db, ship_item, actor)
+    await ship_item_lifecycle.run_post_commit(repo.db, outcome, sqs_client)
+    ship_item = outcome.ship_item
 
     return GenericCUDResponse(
         status=True,
@@ -633,113 +620,19 @@ async def upload_ship_item_document(
         None, description="Container ID if document is for a specific container"
     ),
     organization_id: int = Depends(get_current_user_tenant),
-    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
+    current_user: dict = Depends(get_current_user),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
-    repo_ship: ShipRepository = Depends(get_ship_repo),
-    repo_container: ContainerRepository = Depends(get_container_repo),
-    repo_ship_item_container: ShipItemContainerRepository = Depends(
-        get_ship_item_container_repo
-    ),
+    sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
 
-    # Validate ship item status before allowing document upload
-    if ship_item.status not in (ShipItemStatusEnum.STARTED, ShipItemStatusEnum.PICKED_UP):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Document upload is only allowed after ship item has started. "
-                f"Current ship item status: {ship_item.status.value}. "
-                "Required status: started or picked_up"
-            ),
-        )
-
-    # Validate ship status before allowing document upload
-    ship = repo_ship.get(ship_item.ship_id)
-    if ship.status not in ACTIVE_SHIP_STATUSES:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=(
-                "Document upload is only allowed while the shipment is active. "
-                f"Current ship status: {ship.status.value}. "
-                f"Allowed statuses: {', '.join(s.value for s in ACTIVE_SHIP_STATUSES)}"
-            ),
-        )
-
-    # Validate file extension
-    file_ext = validate_extension_from_filename(file.filename)
-
-    # Validate container rules if container_id is provided
-    if container_id:
-        container = repo_container.get(container_id)
-
-        # Verify container belongs to this ship item
-        container_link_id = repo_ship_item_container.get_id(
-            ship_item_id=ship_item_id,
-            container_id=container_id,
-        )
-
-        if not container_link_id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Container {container_id} does not belong to ship item {ship_item_id}",
-            )
-
-        # Extra rule for container interchange documents
-        if (
-            document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT
-            and not container.is_returning
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Container is not returning",
-            )
-
-    # Delete existing documents before uploading new ones
-    if container_id:
-        # Container level upload - delete existing documents for this specific container
-        existing_docs = [
-            doc
-            for doc in ship_item.ship_item_documents
-            if doc.container_id == container_id
-            and doc.document_type == document_type
-            and not doc.deleted
-        ]
-        for existing_doc in existing_docs:
-            repo_document.soft_delete(existing_doc.id)
-    else:
-        # Ship level upload - delete ALL documents of this type (both ship level and container level)
-        existing_docs = [
-            doc
-            for doc in ship_item.ship_item_documents
-            if doc.document_type == document_type and not doc.deleted
-        ]
-        for existing_doc in existing_docs:
-            repo_document.soft_delete(existing_doc.id)
-
-    # Create document record
-    document = {
-        "document_type": document_type,
-        "file_path": str(await DocumentService.save_on_aws(file=file)),
-        "ship_id": ship_item.ship_id,
-        "ship_item_id": ship_item_id,
-        "file_ext": file_ext,
-        "status": DocumentStatusEnum.APPROVED,
-        "container_id": container_id,
-        # stamped with the uploading transporter's organization (previous tenant-aware behaviour)
-        "organization_id": organization_id,
-    }
-
-    doc = repo_document.create(document)
-
-    # Interchange document = empty container returned: stop the detention clock
-    if document_type == ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT:
-        targets = [container_id] if container_id else [c.id for c in ship_item.containers if c.is_returning]
-        for cid in targets:
-            demurrage_service.on_empty_container_returned(repo_document.db, cid, doc.created_at)
-        repo_document.db.commit()
-
-    return doc
+    actor = ship_item_lifecycle.LifecycleActor.transporter_user(organization_id, _user_id(current_user))
+    outcome = await ship_item_lifecycle.upload_document(
+        repo_ship_item.db, ship_item, actor,
+        document_type=document_type, file=file, container_id=container_id,
+    )
+    await ship_item_lifecycle.run_post_commit(repo_ship_item.db, outcome, sqs_client)
+    return outcome.document
 
 
 
@@ -896,10 +789,8 @@ async def delete_ship_item_document(
 async def mark_as_delivered_ship_item(
     ship_item_id: int,
     organization_id: int = Depends(get_current_user_tenant),
-    repo_ship_item_document: ShipItemDocumentRepository = Depends(get_user_aware_repository(ShipItemDocumentRepository)),
+    current_user: dict = Depends(get_current_user),
     repo_ship_item: ShipItemRepository =  Depends(get_user_aware_repository(ShipItemRepository)),
-    repo_container: ContainerRepository =  Depends(get_user_aware_repository(ContainerRepository)),
-    repo_ship: ShipRepository =  Depends(get_user_aware_repository(ShipRepository)),
     sqs_client: SQSClient = Depends(get_sqs_client),
 ):
     
@@ -907,75 +798,11 @@ async def mark_as_delivered_ship_item(
     if ship_item.transporter_id != organization_id: #CHECK IF SHIP ITEM IS ASSIGNED TO TRANSPORTER
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                 detail="Ship item not found")
-    
-    containers: List[Container] = repo_container.get_containers_for_ship_item(ship_item_id=ship_item_id)
-
-    if ship_item.status == ShipItemStatusEnum.DELIVERED:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is already delivered")
-    # STARTED kept for backward compatibility (items started before the picked_up step existed)
-    if ship_item.status not in (ShipItemStatusEnum.STARTED, ShipItemStatusEnum.PICKED_UP):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Ship item is not in STARTED or PICKED_UP status")
 
     #FIXME ADD SHIP STATUS VALIDATION ALSO
-
-    for container in containers:
-        if container.is_returning:    
-            if not repo_ship_item_document.exists_ship_item_document(
-                container_id=container.id,
-                ship_item_id=ship_item_id,
-                status=DocumentStatusEnum.APPROVED,
-                document_type=ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT
-            ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Document type {ShipItemDocumentTypeEnum.CONTAINER_INTERCHANGE_DOCUMENT.value} not fulfilled for returning container {container.id}")
-    
-    if not repo_ship_item_document.exists_ship_item_document(
-        ship_item_id=ship_item_id,
-        status=DocumentStatusEnum.APPROVED,
-        document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY
-        ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY.value} not fulfilled")
-    
-    
-    if not repo_ship_item_document.exists_ship_item_document(
-        ship_item_id=ship_item_id,
-        status=DocumentStatusEnum.APPROVED,
-        document_type=ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT
-        ): raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,detail=f"Document type {ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY_OF_DOCUMENT.value} not fulfilled")
-
-
-    # Release truck and driver so they can be assigned to other ship items
-    if ship_item.truck is not None:
-        ship_item.truck.assigend = False
-    if ship_item.driver is not None:
-        ship_item.driver.assigend = False
-
-    # Status change, transporter payable and shipper invoice line commit together
-    with unit_of_work(repo_ship_item, repo_ship):
-        repo_ship_item.update(id=ship_item_id, obj_in={"status": ShipItemStatusEnum.DELIVERED})
-        payable = finance_hooks.on_ship_item_delivered(repo_ship_item.db, ship_item_id)
-        old_ship_status, new_ship_status = sync_ship_status(ship_item.ship_id, repo_ship, repo_ship_item)
-
-    for message in getattr(payable, "_pending_messages", None) or []:
-        await sqs_client.publish_message(message_body=message)
-    tracking_hooks.on_ship_item_delivered(repo_ship_item.db, ship_item_id)
-    if old_ship_status != new_ship_status:
-        await on_ship_status_changed(ship_item.ship_id, old_ship_status, new_ship_status, sqs_client=sqs_client)
-
-    if new_ship_status == ShipStatusEnum.COMPLETED and old_ship_status != new_ship_status:
-        ship = repo_ship.get(id=ship_item.ship_id)
-        # Push SQS job for shipper notification
-        await sqs_client.publish_message(
-            message_body={
-                "job_type": "send_ship_completed_email",
-                "payload": {
-                    "to_email": ship.shipper.email,
-                    "shipper_name": ship.shipper.name,
-                    "ship_tracking_number": ship.tracking_number,
-                    "ship_item_count": len(ship.ship_items),
-                    "origin": ship.origin.value,
-                    "destination": ship.destination.value,
-                    "delivery_date": ship.delivery_date.strftime("%Y-%m-%d"),
-                },
-            }
-        )
+    # Rules (required documents, truck/driver release, payable, ship status) live in the lifecycle service
+    actor = ship_item_lifecycle.LifecycleActor.transporter_user(organization_id, _user_id(current_user))
+    outcome = ship_item_lifecycle.mark_delivered(repo_ship_item.db, ship_item, actor)
+    await ship_item_lifecycle.run_post_commit(repo_ship_item.db, outcome, sqs_client)
 
     return None

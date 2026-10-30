@@ -324,10 +324,136 @@ TEMPLATES: Dict[str, Dict[str, Dict[str, str]]] = {
             "text": "{% if transporter_name %}ለ{{ transporter_name }} {% endif %}የሚከፈለው ክፍያ{% if hours_overdue %} በ{{ hours_overdue }} ሰዓት{% endif %} ዘግይቷል{% if ship_item_id %}፣ የጭነት ንጥል {{ ship_item_id }}{% endif %}{% if ref %} ({{ ref }}){% endif %}። እባክዎ ያስፈጽሙ።",
         },
     },
+    E.GPS_OFFLINE: {
+        "en": {
+            "subject": "Alert: no GPS from {% if plate_number %}truck {{ plate_number }}{% else %}a truck{% endif %}",
+            "text": "Alert: no GPS signal from {% if plate_number %}truck {{ plate_number }}{% else %}truck #{{ truck_id }}{% endif %}{% if ref %} ({{ ref }}){% endif %}{% if never_reported %} since the trip started{% elif minutes %} for {{ minutes }} min{% endif %}. Please check the device and call the driver.",
+        },
+        "am": {
+            "subject": "ማስጠንቀቂያ: {% if plate_number %}ከተሽከርካሪ {{ plate_number }}{% else %}ከተሽከርካሪ{% endif %} የጂፒኤስ መረጃ የለም",
+            "text": "ማስጠንቀቂያ: {% if plate_number %}ከተሽከርካሪ {{ plate_number }}{% else %}ከተሽከርካሪ #{{ truck_id }}{% endif %}{% if ref %} ({{ ref }}){% endif %}{% if never_reported %} ጉዞው ከተጀመረ ጀምሮ{% elif minutes %} ለ{{ minutes }} ደቂቃ{% endif %} የጂፒኤስ መረጃ አልደረሰም። እባክዎ መሣሪያውን ያረጋግጡ እና ሹፌሩን ይደውሉ።",
+        },
+    },
+    E.INCIDENT_REPORTED: {
+        "en": {
+            "subject": "Incident reported{% if ref %} on shipment {{ ref }}{% endif %}",
+            "text": "Incident reported{% if ref %} on shipment {{ ref }}{% endif %}{% if incident_type %}: {{ incident_type }}{% endif %}{% if severity %} ({{ severity }}){% endif %}{% if location_description %} near {{ location_description }}{% endif %}.{% if title %} {{ title }}{% endif %}",
+        },
+        "am": {
+            "subject": "ችግር ተመዝግቧል{% if ref %}: ጭነት {{ ref }}{% endif %}",
+            "text": "{% if ref %}በጭነት {{ ref }} ላይ {% endif %}ችግር ተመዝግቧል{% if incident_type %}: {{ incident_type }}{% endif %}{% if severity %} ({{ severity }}){% endif %}{% if location_description %}፣ {{ location_description }} አካባቢ{% endif %}።{% if title %} {{ title }}{% endif %}",
+        },
+    },
+    E.INCIDENT_UPDATED: {
+        "en": {
+            "subject": "Incident update{% if ref %}: shipment {{ ref }}{% endif %}",
+            "text": "Incident{% if incident_id %} #{{ incident_id }}{% endif %}{% if ref %} on shipment {{ ref }}{% endif %} is now {{ incident_status or 'updated' }}.{% if resolution_note %} {{ resolution_note }}{% endif %}",
+        },
+        "am": {
+            "subject": "የችግር ሪፖርት ማሻሻያ{% if ref %}: ጭነት {{ ref }}{% endif %}",
+            "text": "{% if ref %}በጭነት {{ ref }} ላይ ያለው {% endif %}ችግር{% if incident_id %} #{{ incident_id }}{% endif %} ሁኔታ: {{ incident_status or 'ተሻሽሏል' }}።{% if resolution_note %} {{ resolution_note }}{% endif %}",
+        },
+    },
+    E.CLAIM_SUBMITTED: {
+        "en": {
+            "subject": "Claim {{ claim_number or '' }} submitted",
+            "text": "Claim{% if claim_number %} {{ claim_number }}{% endif %}{% if ref %} for shipment {{ ref }}{% endif %} was submitted{% if claimed_amount %} for {{ claimed_amount }} {{ currency }}{% endif %}. We will review it.",
+        },
+        "am": {
+            "subject": "የካሳ ጥያቄ {{ claim_number or '' }} ቀርቧል",
+            "text": "{% if ref %}ለጭነት {{ ref }} {% endif %}የካሳ ጥያቄ{% if claim_number %} {{ claim_number }}{% endif %}{% if claimed_amount %} ({{ claimed_amount }} {{ currency }}){% endif %} ቀርቧል። እንገመግመዋለን።",
+        },
+    },
+    E.CLAIM_DECIDED: {
+        "en": {
+            "subject": "Claim {{ claim_number or '' }}: {{ decision or claim_status or 'decided' }}",
+            "text": "Claim{% if claim_number %} {{ claim_number }}{% endif %}{% if ref %} (shipment {{ ref }}){% endif %}: {{ decision or claim_status or 'decided' }}{% if approved_amount %}, approved {{ approved_amount }} {{ currency }}{% endif %}{% if deduction_amount %}, deduction {{ deduction_amount }} {{ currency }}{% endif %}.{% if decision_note %} {{ decision_note }}{% endif %}",
+        },
+        "am": {
+            "subject": "የካሳ ጥያቄ {{ claim_number or '' }}: ውሳኔ ተሰጥቷል",
+            "text": "የካሳ ጥያቄ{% if claim_number %} {{ claim_number }}{% endif %}{% if ref %} (ጭነት {{ ref }}){% endif %}: {{ decision or claim_status or 'ውሳኔ ተሰጥቷል' }}{% if approved_amount %}፣ የጸደቀ {{ approved_amount }} {{ currency }}{% endif %}{% if deduction_amount %}፣ ተቀናሽ {{ deduction_amount }} {{ currency }}{% endif %}።{% if decision_note %} {{ decision_note }}{% endif %}",
+        },
+    },
+    E.CLAIM_SETTLED: {
+        "en": {
+            "subject": "Claim {{ claim_number or '' }} settled",
+            "text": "Claim{% if claim_number %} {{ claim_number }}{% endif %}{% if ref %} (shipment {{ ref }}){% endif %} has been settled{% if approved_amount %}: {{ approved_amount }} {{ currency }}{% endif %}.{% if settlement_reference %} Ref: {{ settlement_reference }}{% endif %}",
+        },
+        "am": {
+            "subject": "የካሳ ጥያቄ {{ claim_number or '' }} ተከፍሏል",
+            "text": "የካሳ ጥያቄ{% if claim_number %} {{ claim_number }}{% endif %}{% if ref %} (ጭነት {{ ref }}){% endif %} ተጠናቋል{% if approved_amount %}: {{ approved_amount }} {{ currency }}{% endif %}።{% if settlement_reference %} ማጣቀሻ: {{ settlement_reference }}{% endif %}",
+        },
+    },
+    E.DRIVER_LOGIN_CODE: {
+        "en": {
+            "subject": "Your login code",
+            "text": "{% if driver_name %}{{ driver_name }}, y{% else %}Y{% endif %}our driver app login code is {{ code }}.{% if validity_minutes or expires_minutes %} It expires in {{ validity_minutes or expires_minutes }} minutes.{% endif %} Do not share it.",
+        },
+        "am": {
+            "subject": "የመግቢያ ኮድ",
+            "text": "{% if driver_name %}{{ driver_name }}፣ {% endif %}የሹፌር መተግበሪያ መግቢያ ኮድዎ {{ code }} ነው።{% if validity_minutes or expires_minutes %} በ{{ validity_minutes or expires_minutes }} ደቂቃ ውስጥ ጊዜው ያልፋል።{% endif %} ለማንም አያጋሩ።",
+        },
+    },
+    E.PHONE_VERIFICATION_CODE: {
+        "en": {
+            "subject": "Your verification code",
+            "text": "Your verification code is {{ code }}.{% if expires_minutes %} It expires in {{ expires_minutes }} minutes.{% endif %} Do not share it.",
+        },
+        "am": {
+            "subject": "የማረጋገጫ ኮድ",
+            "text": "የማረጋገጫ ኮድዎ {{ code }} ነው።{% if expires_minutes %} በ{{ expires_minutes }} ደቂቃ ውስጥ ጊዜው ያልፋል።{% endif %} ለማንም አያጋሩ።",
+        },
+    },
+    E.DRIVER_APP_INVITE: {
+        "en": {
+            "subject": "Join {{ transporter_name or 'your transporter' }} on the driver app",
+            "text": "Hello{% if driver_name %} {{ driver_name }}{% endif %}, {{ transporter_name or 'your transporter' }} invited you to the driver app.{% if app_url or app_link %} Get it here: {{ app_url or app_link }}{% endif %}",
+        },
+        "am": {
+            "subject": "የሹፌር መተግበሪያ ግብዣ",
+            "text": "ሰላም{% if driver_name %} {{ driver_name }}{% endif %}፣ {{ transporter_name or 'ትራንስፖርተርዎ' }} ወደ ሹፌር መተግበሪያ ጋብዞዎታል።{% if app_url or app_link %} እዚህ ያግኙት: {{ app_url or app_link }}{% endif %}",
+        },
+    },
+    E.ONBOARDING_APPROVED: {
+        "en": {
+            "subject": "Your account is approved",
+            "text": "{% if organization_name %}{{ organization_name }}: y{% else %}Y{% endif %}our account has been approved. You can now use the platform.{% if login_url %} Log in: {{ login_url }}{% endif %}",
+        },
+        "am": {
+            "subject": "መለያዎ ጸድቋል",
+            "text": "{% if organization_name %}{{ organization_name }}: {% endif %}መለያዎ ጸድቋል። አሁን መድረኩን መጠቀም ይችላሉ።{% if login_url %} ይግቡ: {{ login_url }}{% endif %}",
+        },
+    },
+    E.ONBOARDING_REJECTED: {
+        "en": {
+            "subject": "Your account application was not approved",
+            "text": "{% if organization_name %}{{ organization_name }}: y{% else %}Y{% endif %}our account application was not approved.{% if reason %} Reason: {{ reason }}{% endif %}",
+        },
+        "am": {
+            "subject": "የመለያ ማመልከቻዎ አልጸደቀም",
+            "text": "{% if organization_name %}{{ organization_name }}: {% endif %}የመለያ ማመልከቻዎ አልጸደቀም።{% if reason %} ምክንያት: {{ reason }}{% endif %}",
+        },
+    },
+    E.ONBOARDING_CHANGES_REQUESTED: {
+        "en": {
+            "subject": "Action needed on your account application",
+            "text": "{% if organization_name %}{{ organization_name }}: p{% else %}P{% endif %}lease update your account application.{% if reason %} {{ reason }}{% endif %}{% if login_url %} {{ login_url }}{% endif %}",
+        },
+        "am": {
+            "subject": "በመለያ ማመልከቻዎ ላይ ማስተካከያ ያስፈልጋል",
+            "text": "{% if organization_name %}{{ organization_name }}: {% endif %}እባክዎ የመለያ ማመልከቻዎን ያስተካክሉ።{% if reason %} {{ reason }}{% endif %}{% if login_url %} {{ login_url }}{% endif %}",
+        },
+    },
 }
 
 # Events that bypass quiet hours (safety)
-URGENT_EVENTS = {E.ROUTE_DEVIATION, E.UNUSUAL_STOP}
+URGENT_EVENTS = {E.ROUTE_DEVIATION, E.UNUSUAL_STOP, E.DRIVER_LOGIN_CODE, E.PHONE_VERIFICATION_CODE}
+
+# One-time codes: never deferred (urgent), never deduplicated against an earlier send (a resend
+# must go out; SQS redelivery of the same message is still recognised), and their text is
+# masked in console-provider logs. NotificationLog never stores message context.
+SECRET_CODE_EVENTS = {E.DRIVER_LOGIN_CODE, E.PHONE_VERIFICATION_CODE}
+NO_DEDUPE_EVENTS = set(SECRET_CODE_EVENTS)
 
 # ---------------------------------------------------------------------------
 # Telegram bot texts
@@ -413,6 +539,10 @@ BOT_TEXTS: Dict[str, Dict[str, str]] = {
         "en": "Telegram notifications are stopped. Use a new link code to turn them on again.",
         "am": "የቴሌግራም መልዕክቶች ቆመዋል። እንደገና ለመጀመር አዲስ የማገናኛ ኮድ ይጠቀሙ።",
     },
+    "phone_otp": {
+        "en": "Your verification code is {{ code }}. It expires in {{ minutes }} minutes. Do not share it.",
+        "am": "የማረጋገጫ ኮድዎ {{ code }} ነው። በ{{ minutes }} ደቂቃ ውስጥ ጊዜው ያልፋል። ለማንም አያጋሩ።",
+    },
     "unknown": {
         "en": "Sorry, I did not understand that. Send /help for commands.",
         "am": "ይቅርታ፣ አልገባኝም። ለትዕዛዞች /help ይላኩ።",
@@ -452,6 +582,17 @@ def build_render_context(context: Dict[str, Any], lang: str) -> Dict[str, Any]:
     """Translate / format well-known context keys for the given language."""
     ctx = dict(context or {})
     ctx["ref"] = short_ref(ctx)
+    # Incident / claim publishers send their own "status" (not a ship status)
+    if ctx.get("incident_id") is not None and ctx.get("status"):
+        ctx.setdefault("incident_status", _humanize(ctx["status"]))
+    if ctx.get("claim_id") is not None and ctx.get("status"):
+        ctx.setdefault("claim_status", _humanize(ctx["status"]))
+    for key in ("incident_type", "severity", "decision", "claim_type", "against_party"):
+        if ctx.get(key):
+            ctx[key] = _humanize(getattr(ctx[key], "value", ctx[key]))
+    for key in ("claimed_amount", "approved_amount", "deduction_amount"):
+        if ctx.get(key) not in (None, ""):
+            ctx[key] = format_amount(ctx[key])
     status_value = ctx.get("new_status") or ctx.get("status")
     ctx["status"] = _lookup(STATUS_LABELS, lang, status_value) if status_value else ""
     for key in ("origin", "destination", "location"):

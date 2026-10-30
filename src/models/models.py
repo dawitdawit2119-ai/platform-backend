@@ -636,3 +636,4 @@ class GPSClientState(Base, AuditMixin):
 
 # Feature models (kept in their own modules)
 from src.models import pricing, finance, tracking, compliance, engagement  # noqa: E402,F401
+from src.models import driver_app, onboarding, claims, outbox  # noqa: E402,F401

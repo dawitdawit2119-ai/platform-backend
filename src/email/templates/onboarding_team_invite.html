@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+
+{% block content %}
+<h2>You are invited</h2>
+
+<p>Hello{% if invitee_name %} {{ invitee_name }}{% endif %},</p>
+
+<p>{{ inviter_name }} invited you to join <strong>{{ organization_name }}</strong> on {{ company_name }}.</p>
+
+<p><a href="{{ accept_url }}">Accept the invitation</a></p>
+
+<p>If the button does not work, copy this link into your browser:<br>{{ accept_url }}</p>
+
+<p>This invitation is valid for {{ validity_hours }} hours. If you were not expecting it, you can ignore this email.</p>
+{% endblock %}

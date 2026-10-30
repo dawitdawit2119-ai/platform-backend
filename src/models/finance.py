@@ -4,7 +4,8 @@ Imported at the end of src/models/models.py so Alembic sees them.
 
 Tenant (organization_id) meaning per table:
     ShipperCreditTerms, ShipperInvoice, ShipInsurance, QuoteAcceptance -> shipper organization
-    TransporterPayable, Payout, FuelAdvance                            -> transporter organization
+    TransporterPayable, Payout, FuelAdvance, PayoutAccount             -> transporter organization
+    PayoutBankBatch, PayoutProviderEvent                               -> platform-wide (no tenant)
 """
 from __future__ import annotations
 
@@ -18,10 +19,12 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     Numeric,
     String,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy import Enum as SAEnum
 from sqlalchemy.dialects.postgresql import JSONB
@@ -29,7 +32,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from src.core.db.session import Base  # noqa: F401
 from src.domain.enums.finance import (
+    BankBatchFormatEnum,
     BillingCycleEnum,
+    EthiopianBankEnum,
+    PayoutAccountStatusEnum,
+    ProviderEventResultEnum,
     FuelAdvanceStatusEnum,
     InvoiceLineTypeEnum,
     PayableStatusEnum,
@@ -152,6 +159,11 @@ class TransporterPayable(Base, AuditMixin, TenantMixin):
     commission_payment_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("payment.id"), nullable=True)
     commission_deducted: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=ZERO)  # incl. VAT
     fuel_advance_deducted: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False, default=ZERO)
+    # Approved claim deductions (claims_service) applied to this payable
+    claim_deducted: Mapped[Decimal] = mapped_column(
+        Numeric(12, 2), nullable=False, default=ZERO, server_default=text("0")
+    )
+    # gross - commission_deducted - fuel_advance_deducted - claim_deducted, floored at 0
     net_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
     status: Mapped[PayableStatusEnum] = mapped_column(
@@ -210,10 +222,126 @@ class Payout(Base, AuditMixin, TenantMixin):
     fuel_advance_id: Mapped[Optional[int]] = mapped_column(
         BigInteger, ForeignKey("fuel_advance.id", use_alter=True, name="fk_payout_fuel_advance"), nullable=True
     )
+    # --- Payout rails ---
+    # Saved account the money goes to (None for cash / mock / a CS destination override)
+    payout_account_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("payout_account.id"), nullable=True, index=True
+    )
+    # Set when CS typed a destination instead of using a verified account (audit)
+    destination_override_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    processing_started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    submit_attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    provider_status: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)  # raw provider state
+    last_status_check_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    status_check_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    stuck_alerted_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    bank_batch_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("payout_bank_batch.id"), nullable=True, index=True
+    )
 
+    payout_account: Mapped[Optional["PayoutAccount"]] = relationship("PayoutAccount")
     payables: Mapped[list["TransporterPayable"]] = relationship(
         "TransporterPayable", back_populates="payout", foreign_keys="TransporterPayable.payout_id"
     )
+
+
+class PayoutAccount(Base, AuditMixin, TenantMixin):
+    """
+    A transporter's saved payout destination (organization_id = transporter).
+
+    Immutable once created: to change details the transporter adds a new account and disables the
+    old one, so a verified account can never be edited into a different one. Only VERIFIED accounts
+    receive payouts. At most one default per organization (partial unique index).
+    """
+
+    __tablename__ = "payout_account"
+    __table_args__ = (
+        Index(
+            "uq_payout_account_default_per_org",
+            "organization_id",
+            unique=True,
+            postgresql_where=text("is_default AND NOT deleted"),
+        ),
+        Index("ix_payout_account_org_status", "organization_id", "status"),
+    )
+
+    method: Mapped[PayoutMethodEnum] = mapped_column(
+        SAEnum(PayoutMethodEnum, native_enum=False, length=50), nullable=False
+    )
+    bank_code: Mapped[Optional[EthiopianBankEnum]] = mapped_column(
+        SAEnum(EthiopianBankEnum, native_enum=False, length=50), nullable=True
+    )
+    bank_name: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
+    account_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)  # bank accounts; never logged
+    account_last4: Mapped[Optional[str]] = mapped_column(String(4), nullable=True)    # for masked display
+    account_holder_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    phone: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)           # wallets, 2519XXXXXXXX
+    is_default: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default=text("false"))
+    status: Mapped[PayoutAccountStatusEnum] = mapped_column(
+        SAEnum(PayoutAccountStatusEnum, native_enum=False, length=50),
+        nullable=False,
+        default=PayoutAccountStatusEnum.PENDING_VERIFICATION,
+        index=True,
+    )
+    created_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    created_by_role: Mapped[Optional[str]] = mapped_column(String(30), nullable=True)  # user type of the creator
+    verified_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    verification_note: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    disabled_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    disabled_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    disabled_reason: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+
+
+class PayoutBankBatch(Base, AuditMixin):
+    """
+    One bank upload file covering several bank_transfer payouts (platform-wide).
+    The file is regenerated on download from the batch's frozen data, so it is byte-identical
+    every time (file_sha256 proves it). Generating a batch moves its payouts to PROCESSING.
+    """
+
+    __tablename__ = "payout_bank_batch"
+
+    batch_reference: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    file_format: Mapped[BankBatchFormatEnum] = mapped_column(
+        SAEnum(BankBatchFormatEnum, native_enum=False, length=50), nullable=False
+    )
+    debit_bank: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="ETB")
+    payout_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), nullable=False)
+    payout_ids: Mapped[list] = mapped_column(JSONB, nullable=False)
+    generated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    generated_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    download_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
+    last_downloaded_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_downloaded_by_user_id: Mapped[Optional[int]] = mapped_column(
+        BigInteger, ForeignKey("user.id"), nullable=True
+    )
+
+
+class PayoutProviderEvent(Base, AuditMixin):
+    """
+    Every signature-valid provider callback. The unique (provider, nonce) doubles as the replay
+    table: a re-delivered callback hits the constraint and is answered 200 "duplicate".
+    """
+
+    __tablename__ = "payout_provider_event"
+    __table_args__ = (UniqueConstraint("provider", "nonce", name="uq_payout_provider_event_nonce"),)
+
+    provider: Mapped[str] = mapped_column(String(50), nullable=False)
+    nonce: Mapped[str] = mapped_column(String(128), nullable=False)
+    event_timestamp: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    payout_reference: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    payout_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("payout.id"), nullable=True, index=True)
+    provider_reference: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    reported_status: Mapped[str] = mapped_column(String(50), nullable=False)
+    result: Mapped[ProviderEventResultEnum] = mapped_column(
+        SAEnum(ProviderEventResultEnum, native_enum=False, length=50), nullable=False
+    )
+    body_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    detail: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
 
 
 class FuelAdvance(Base, AuditMixin, TenantMixin):
