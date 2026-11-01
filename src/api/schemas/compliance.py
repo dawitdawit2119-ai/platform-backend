@@ -264,6 +264,13 @@ class ContainerDemurrageStatus(BaseModel):
     state: str = Field(..., description="ok | warning | accruing | closed")
 
 
+class ContainerMissingFreeTime(BaseModel):
+    container_id: int
+    container_number: Optional[str] = None
+    ship_id: int
+    tracking_number: Optional[str] = None
+
+
 class DemurrageDashboardResponse(BaseModel):
     status: bool = True
     message: Optional[str] = None
@@ -271,6 +278,8 @@ class DemurrageDashboardResponse(BaseModel):
     projection_date: date
     items: List[ContainerDemurrageStatus]
     containers_missing_free_time: List[int] = Field(default_factory=list)
+    # Same containers as containers_missing_free_time, as objects (additive)
+    containers_missing_free_time_details: List[ContainerMissingFreeTime] = Field(default_factory=list)
     totals_to_date: dict = Field(default_factory=dict, description="currency -> amount")
     totals_projected: dict = Field(default_factory=dict, description="currency -> amount")
 

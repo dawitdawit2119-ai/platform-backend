@@ -61,6 +61,7 @@ class InvoiceLineResponse(_ORM):
     amount: Money
     vat: Money
     total: Money
+    tracking_number: Optional[str] = None  # the line's ship tracking number
 
 
 class InvoiceResponse(_ORM):

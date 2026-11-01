@@ -101,7 +101,7 @@ from src.models.finance import (
     ShipperInvoice,
     TransporterPayable,
 )
-from src.models.models import Organization
+from src.models.models import Organization, Ship
 from src.pdf.finance_pdf import render_invoice_pdf, render_quote_pdf, render_statement_pdf
 from src.repositories.dependencies import get_tenant_aware_repository, get_user_aware_repository
 from src.repositories.finance_repository import (
@@ -674,12 +674,25 @@ def cs_list_invoices(
     return _paginated(InvoicePaginatedResponse, InvoiceResponse, repo.paginated_where(page, per_page, conds))
 
 
+def _invoice_detail(db, invoice) -> InvoiceDetailResponse:
+    """Invoice with lines; each line carries its ship's tracking number (one query for all lines)."""
+    from sqlalchemy import select
+
+    detail = InvoiceDetailResponse.model_validate(invoice)
+    ship_ids = {line.ship_id for line in detail.lines if line.ship_id is not None}
+    if ship_ids:
+        numbers = dict(db.execute(select(Ship.id, Ship.tracking_number).where(Ship.id.in_(ship_ids))).all())
+        for line in detail.lines:
+            line.tracking_number = numbers.get(line.ship_id)
+    return detail
+
+
 @cs_router.get("/invoices/{invoice_id}", response_model=InvoiceDetailResponse)
 def cs_get_invoice(invoice_id: int, repo: ShipperInvoiceRepository = Depends(cs_invoice_repo)):
     invoice = repo.get_or_none(invoice_id)
     if invoice is None:
         raise _not_found("Invoice", "INVOICE_NOT_FOUND")
-    return InvoiceDetailResponse.model_validate(invoice)
+    return _invoice_detail(repo.db, invoice)
 
 
 @cs_router.get("/invoices/{invoice_id}/pdf")
@@ -1007,7 +1020,7 @@ def shipper_get_invoice(invoice_id: int, repo: ShipperInvoiceRepository = Depend
     invoice = repo.get_or_none(invoice_id)  # tenant scoped: other shippers' invoices -> 404
     if invoice is None:
         raise _not_found("Invoice", "INVOICE_NOT_FOUND")
-    return InvoiceDetailResponse.model_validate(invoice)
+    return _invoice_detail(repo.db, invoice)
 
 
 @shipper_router.get("/invoices/{invoice_id}/pdf")

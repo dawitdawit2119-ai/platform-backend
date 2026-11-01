@@ -8,6 +8,7 @@ Access: shipper owner, assigned clearing agent, CS/admin -> all documents;
 """
 from __future__ import annotations
 
+from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends
@@ -17,7 +18,13 @@ from sqlalchemy.orm import Session
 
 from src.core.security.dependencies import require_roles
 from src.domain.enums.user import UserTypeEnum
-from src.services.document_vault_service import _safe, build_vault_entries, stream_vault_zip
+from src.services.document_vault_service import (
+    VAULT_DOWNLOAD_URL_SECONDS,
+    _safe,
+    build_vault_entries,
+    presigned_download_url,
+    stream_vault_zip,
+)
 from src.services.ship_access import Caller, authorize_ship, get_audited_db, get_caller
 
 vault_guard = require_roles(
@@ -36,6 +43,10 @@ class VaultEntryResponse(BaseModel):
     category: str
     document_type: str
     document_id: int
+    # Short-lived presigned download URL (expires after download_url_expires_in seconds)
+    download_url: Optional[str] = None
+    download_url_expires_in: Optional[int] = None
+    uploaded_at: Optional[datetime] = None
 
 
 class VaultListResponse(BaseModel):
@@ -57,7 +68,9 @@ def list_ship_vault(
     return VaultListResponse(
         ship_id=ship_id, tracking_number=access.ship.tracking_number, total=len(entries),
         items=[VaultEntryResponse(file=e.arcname, category=e.category, document_type=e.document_type,
-                                  document_id=e.document_id) for e in entries],
+                                  document_id=e.document_id, download_url=presigned_download_url(e),
+                                  download_url_expires_in=VAULT_DOWNLOAD_URL_SECONDS,
+                                  uploaded_at=e.uploaded_at) for e in entries],
     )
 
 

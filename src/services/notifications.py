@@ -58,6 +58,10 @@ class NotificationEvent:
     # Phone verification OTP (sent directly by src/notifications/phone_verification.py; listed so
     # it is treated like DRIVER_LOGIN_CODE if ever published through send_notification)
     PHONE_VERIFICATION_CODE = "phone_verification_code"
+    # Proof of payment (shipper pays the transporter directly): uploaded -> transporter org,
+    # reviewed (approved / rejected) -> shipper org
+    POP_UPLOADED = "pop_uploaded"
+    POP_REVIEWED = "pop_reviewed"
 
 
 def build_notification_message(

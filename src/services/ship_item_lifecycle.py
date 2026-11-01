@@ -220,6 +220,15 @@ async def upload_document(
     repo_ship_item_container = ShipItemContainerRepository(**kw)
     ship_item_id = ship_item.id
 
+    # Proof of payment is uploaded by the shipper (/ship-item/documents/), never by the
+    # transporter / driver, and is reviewed instead of being approved on upload
+    if document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT:
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Proof of payment is uploaded by the shipper and reviewed by the transporter",
+            code="POP_UPLOAD_NOT_ALLOWED",
+        )
+
     # Validate ship item status before allowing document upload
     if ship_item.status not in IN_PROGRESS_ITEM_STATUSES:
         raise HTTPException(

@@ -161,6 +161,28 @@ def generate_commission_payments_for_ship(
     return generated_payments
 
 
+def parse_ship_statuses(status_values: Optional[List[str]], statuses_csv: Optional[str]) -> List[ShipStatusEnum]:
+    """
+    Ship status filter: `status` (single or repeated) and/or `statuses=a,b`. Values or names,
+    case-insensitive. Returns enum members (filtered with IN); empty list = no filter.
+    """
+    raw: List[str] = []
+    for v in (status_values or []) + [statuses_csv or ""]:
+        raw += [p.strip() for p in str(v).split(",") if p.strip()]
+    out: List[ShipStatusEnum] = []
+    for v in raw:
+        member = next((m for m in ShipStatusEnum if v.lower() in (m.value, m.name.lower())), None)
+        if member is None:
+            raise CustomHTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"Invalid ship status '{v}'. Allowed: {', '.join(m.value for m in ShipStatusEnum)}",
+                code="INVALID_SHIP_STATUS",
+            )
+        if member not in out:
+            out.append(member)
+    return out
+
+
 @router.get("/", response_model=ShipPaginatedResponse)
 def list_ships(
     page: int = Query(1, ge=1),
@@ -168,7 +190,9 @@ def list_ships(
 
     origin: Optional[LocationEnum] = None,
     destination: Optional[LocationEnum] = None,
-    status: Optional[ShipStatusEnum] = None,
+    status: Optional[List[str]] = Query(
+        None, description="Ship status; repeat (?status=a&status=b) or comma-separate for several"),
+    statuses: Optional[str] = Query(None, description="Comma-separated ship statuses, e.g. priced,in_transit"),
 
     repo: ShipRepository = Depends(get_ship_repo),
 ):
@@ -176,7 +200,7 @@ def list_ships(
     filters = {
         "origin": origin.name if origin else None,
         "destination": destination.name if destination else None,
-        "status": status.value if status else None,
+        "status": parse_ship_statuses(status, statuses) or None,
     }
 
 
@@ -200,14 +224,16 @@ def list_ships_for_cs(
 
     origin: Optional[LocationEnum] = None,
     destination: Optional[LocationEnum] = None,
-    status: Optional[ShipStatusEnum] = None,
+    status: Optional[List[str]] = Query(
+        None, description="Ship status; repeat (?status=a&status=b) or comma-separate for several"),
+    statuses: Optional[str] = Query(None, description="Comma-separated ship statuses, e.g. priced,in_transit"),
 
     repo: ShipRepository = Depends(get_user_aware_ship_repo),
 ):
     filters = {
         "origin": origin.name if origin else None,
         "destination": destination.name if destination else None,
-        "status": status.value if status else None,
+        "status": parse_ship_statuses(status, statuses) or None,
     }
 
 

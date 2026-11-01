@@ -5,7 +5,7 @@ from typing import Any, Optional
 from sqlalchemy import DOUBLE_PRECISION, JSON, UUID, Numeric, String
 from src.api.schemas.payment import ManualPaymenConfirmationtDetails
 from src.core.db.session import Base
-from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint, BigInteger, Identity
+from sqlalchemy import Column, Integer, Boolean, Date, DateTime, ForeignKey, func, UniqueConstraint, BigInteger, Identity, Index
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 from sqlalchemy.ext.declarative import declared_attr
 from sqlalchemy.dialects.postgresql import JSONB
@@ -227,6 +227,17 @@ class ShipItemDocument(Base, AuditMixin, TenantMixin):
     file_ext: Mapped[str] = mapped_column(nullable=False)
     expired_at: Mapped[Optional[datetime]]=mapped_column(DateTime(timezone=True),nullable=True)
     rejection_reason:Mapped[Optional[str]]=mapped_column(String(500),nullable=True)
+    # Original file name as uploaded (proof of payment and newer uploads; older rows: NULL)
+    file_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # Who uploaded / reviewed (proof of payment: shipper user uploads, transporter user reviews)
+    uploaded_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    reviewed_by_user_id: Mapped[Optional[int]] = mapped_column(BigInteger, ForeignKey("user.id"), nullable=True)
+    reviewed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_ship_item_document_ship_item_id", "ship_item_id"),
+        Index("ix_ship_item_document_type_status", "document_type", "status"),
+    )
 
     ship_item: Mapped["ShipItem"] = relationship("ShipItem", back_populates="ship_item_documents")
     ship: Mapped["Ship"] = relationship("Ship", back_populates="ship_item_documents")

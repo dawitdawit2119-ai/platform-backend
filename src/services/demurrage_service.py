@@ -238,6 +238,28 @@ def containers_missing_free_time(db: Session, ship_ids: Iterable[int]) -> List[i
     return list(db.scalars(stmt).all())
 
 
+def containers_missing_free_time_details(db: Session, ship_ids: Iterable[int]) -> List[Dict[str, Any]]:
+    """Same containers as containers_missing_free_time, with container number and ship tracking number."""
+    ship_ids = list(ship_ids)
+    if not ship_ids:
+        return []
+    configured = select(ContainerFreeTime.container_id).where(ContainerFreeTime.deleted.is_(False))
+    stmt = (
+        select(Container.id, Container.container_number, Container.ship_id, Ship.tracking_number)
+        .join(Ship, Ship.id == Container.ship_id)
+        .where(
+            Container.ship_id.in_(ship_ids),
+            Container.deleted.is_(False),
+            Container.id.not_in(configured),
+        )
+        .order_by(Container.ship_id, Container.id)
+    )
+    return [
+        {"container_id": cid, "container_number": number, "ship_id": sid, "tracking_number": tn}
+        for cid, number, sid, tn in db.execute(stmt).all()
+    ]
+
+
 def build_dashboard(
     db: Session, ship_ids: Iterable[int], project_days: Optional[int] = None, as_of: Optional[date] = None,
     include_closed: bool = False,
@@ -262,6 +284,7 @@ def build_dashboard(
         "projection_date": as_of + timedelta(days=max(0, project_days)),
         "items": items,
         "containers_missing_free_time": containers_missing_free_time(db, ship_ids),
+        "containers_missing_free_time_details": containers_missing_free_time_details(db, ship_ids),
         "totals_to_date": {k: str(v) for k, v in totals_to_date.items()},
         "totals_projected": {k: str(v) for k, v in totals_projected.items()},
     }

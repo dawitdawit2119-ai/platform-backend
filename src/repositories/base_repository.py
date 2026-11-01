@@ -274,6 +274,13 @@ class BaseRepository(ABC, Generic[ModelType]):
 
             column = getattr(self.model, key)
 
+            # A list / tuple / set value means "any of" (e.g. several statuses); empty list = no filter
+            if isinstance(value, (list, tuple, set, frozenset)):
+                values = list(value)
+                if values:
+                    stmt = stmt.where(column.in_(values))
+                continue
+
             # Determine the column type
             if isinstance(column.type, String):
                 # Partial case-insensitive search for strings

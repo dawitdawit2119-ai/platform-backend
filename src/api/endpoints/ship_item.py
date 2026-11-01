@@ -39,6 +39,9 @@ from src.services.compliance_calendar_service import is_driver_compliant, is_tru
 from src.services import demurrage_service, finance_hooks
 from src.services.tracking import hooks as tracking_hooks
 from src.services import ship_item_lifecycle
+from src.services import proof_of_payment_service as pop_service
+from src.services.ship_access import Caller, get_caller
+from src.domain.enums.user import UserTypeEnum
 
 router = APIRouter()
 
@@ -647,16 +650,19 @@ async def upload_ship_item_document(
 async def list_ship_item_documents(
     ship_item_id: int,
     container_id: Optional[int] = Query(None, description="Filter by container ID"),
+    status_: Optional[str] = Query(None, alias="status", description="pending | approved | rejected | in_active (case-insensitive)"),
+    document_type: Optional[str] = Query(None, description="e.g. proof_of_payment (case-insensitive)"),
     organization_id: int = Depends(get_current_user_tenant),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
     ship_item: ShipItem = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
-    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
-    
-    # Filter by container if specified
-    if container_id is not None:
-        documents = [doc for doc in documents if doc.container_id == container_id]
-    
+    documents = pop_service.filter_item_documents(
+        ship_item.ship_item_documents,
+        status_=pop_service.parse_document_status(status_),
+        document_type=pop_service.parse_document_type(document_type),
+        container_id=container_id,
+    )
+
     result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
     return result
 
@@ -670,14 +676,19 @@ async def list_ship_item_documents(
 async def list_ship_item_documents_cs(
     ship_item_id: int,
     container_id: Optional[int] = Query(None, description="Filter by container ID"),
+    status_: Optional[str] = Query(None, alias="status", description="pending | approved | rejected (case-insensitive)"),
+    document_type: Optional[str] = Query(None, description="e.g. proof_of_payment (case-insensitive)"),
+    caller: Caller = Depends(get_caller),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    ship_item: ShipItem = repo_ship_item.get(ship_item_id)
-    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
-
-    # Filter by container if specified
-    if container_id is not None:
-        documents = [doc for doc in documents if doc.container_id == container_id]
+    # CS read-only: any ship item (404 SHIP_ITEM_NOT_FOUND if missing)
+    access = pop_service.resolve_item_access(repo_ship_item.db, caller, ship_item_id, allow=(pop_service.KIND_STAFF,))
+    documents = pop_service.filter_item_documents(
+        access.ship_item.ship_item_documents,
+        status_=pop_service.parse_document_status(status_),
+        document_type=pop_service.parse_document_type(document_type),
+        container_id=container_id,
+    )
 
     result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
     return result
@@ -692,6 +703,8 @@ async def list_ship_item_documents_cs(
 async def list_ship_item_documents_shipper(
     ship_item_id: int,
     container_id: Optional[int] = Query(None, description="Filter by container ID"),
+    status_: Optional[str] = Query(None, alias="status", description="pending | approved | rejected (case-insensitive)"),
+    document_type: Optional[str] = Query(None, description="e.g. proof_of_payment (case-insensitive)"),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
     repo_ship: ShipItemRepository = Depends(get_user_aware_repository(ShipRepository)),
     organization_id: int = Depends(get_current_user_tenant),
@@ -701,31 +714,32 @@ async def list_ship_item_documents_shipper(
     if ship.organization_id != organization_id:
         return []
 
-    documents = list(filter(lambda doc: not doc.deleted, ship_item.ship_item_documents))
-
-    # Filter by container if specified
-    if container_id is not None:
-        documents = [doc for doc in documents if doc.container_id == container_id]
+    documents = pop_service.filter_item_documents(
+        ship_item.ship_item_documents,
+        status_=pop_service.parse_document_status(status_),
+        document_type=pop_service.parse_document_type(document_type),
+        container_id=container_id,
+    )
 
     result = [await DocumentService.to_ship_item_document_response(doc=document) for document in documents ]
     return result
 
 @router.get(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(transporter_only)],
-    summary="Get metadata for a specific ship item document"
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.CS, Roles.SHIPPER, UserTypeEnum.ADMIN.value))],
+    response_model=ShipItemDocument_Response,
+    summary="Get metadata for a specific ship item document (transporter / shipper: own items; CS: read-only)"
 )
 async def get_ship_item_document(
     ship_item_id: int,
     document_id: int,
-    organization_id: int = Depends(get_current_user_tenant),
-    repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
+    caller: Caller = Depends(get_caller),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
-    ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
-    document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
-
-    return await DocumentService.to_document_response(doc=document)
+    # Explicit ownership: transporter -> item.transporter_id, shipper -> ship owner, CS/admin -> any
+    access = pop_service.resolve_item_access(repo_ship_item.db, caller, ship_item_id)
+    document = pop_service.get_item_document(repo_ship_item.db, access, document_id)
+    return await DocumentService.to_ship_item_document_response(doc=document)
 
 
 @router.patch(
@@ -745,6 +759,15 @@ async def update_ship_item_document(
     ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
     document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
 
+    # Proof of payment belongs to the shipper: the transporter reviews it (PATCH .../status), never edits it
+    if (document.document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT
+            or document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT):
+        raise CustomHTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Proof of payment documents can only be reviewed by the transporter, not edited",
+            code="POP_NOT_EDITABLE",
+        )
+
     if file:
         file_ext = validate_extension_from_filename(file.filename)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
@@ -759,19 +782,37 @@ async def update_ship_item_document(
 
 @router.delete(
     "/{ship_item_id}/documents/{document_id}",
-    dependencies=[Depends(transporter_only)],
+    dependencies=[Depends(require_roles(Roles.TRANSPORTER, Roles.SHIPPER))],
     status_code=status.HTTP_204_NO_CONTENT,
-    summary="Soft delete ship item document metadata",
+    summary="Soft delete ship item document (transporter: delivery documents; shipper: own non-approved proof of payment)",
 )
 async def delete_ship_item_document(
     ship_item_id: int,
     document_id: int,
+    caller: Caller = Depends(get_caller),
     organization_id: int = Depends(get_current_user_tenant),
     repo_document: ShipItemDocumentRepository = Depends(get_user_aware_ship_item_doc_repo),
     repo_ship_item: ShipItemRepository = Depends(get_user_aware_ship_item_repo),
 ):
+    if caller.role == Roles.SHIPPER:
+        access = pop_service.resolve_item_access(
+            repo_ship_item.db, caller, ship_item_id, allow=(pop_service.KIND_SHIPPER,))
+        document = pop_service.get_item_document(repo_ship_item.db, access, document_id)
+        if document.document_type != ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT:
+            raise CustomHTTPException(status.HTTP_404_NOT_FOUND, "Document not found", code="DOCUMENT_NOT_FOUND")
+        if document.status == DocumentStatusEnum.APPROVED:
+            raise CustomHTTPException(status.HTTP_409_CONFLICT,
+                                      "An approved proof of payment cannot be deleted", code="POP_ALREADY_APPROVED")
+        if not repo_document.soft_delete(document.id):
+            raise HTTPException(status_code=404, detail="Document not found or already deleted")
+        return None
+
     ship_item = get_transporter_ship_item(ship_item_id, organization_id, repo_ship_item)
     document = validate_document_belongs_to_ship_item(document_id, ship_item, repo_document)
+    if document.document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT:
+        raise CustomHTTPException(status.HTTP_400_BAD_REQUEST,
+                                  "Proof of payment documents can only be approved or rejected by the transporter",
+                                  code="POP_NOT_DELETABLE")
 
     success = repo_document.soft_delete(document.id)
     if not success:

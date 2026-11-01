@@ -166,4 +166,5 @@ def get_demurrage_dashboard(
     if caller.is_staff and shipper_id is None:
         # Across all shippers the "missing free time" list is too broad to be useful
         data["containers_missing_free_time"] = []
+        data["containers_missing_free_time_details"] = []
     return _dashboard_response(data, "Demurrage dashboard fetched")

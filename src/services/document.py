@@ -21,6 +21,34 @@ UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
 
 s3_service = S3FileService()
 
+def ship_item_document_file_name(doc: ShipItemDocument) -> str:
+    """Original file name if stored, else the last segment of the S3 key / URL."""
+    name = getattr(doc, "file_name", None)
+    if name:
+        return name
+    return (doc.file_path or "").rstrip("/").split("/")[-1].split("?")[0]
+
+
+def ship_item_document_uploader(doc: ShipItemDocument) -> str:
+    # Proof of payment is uploaded by the shipper; every other ship item document by the
+    # transporter (web, driver app or Telegram, all stamped with the transporter organization)
+    from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
+
+    return "Shipper" if doc.document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT else "Transporter"
+
+
+def ship_item_document_extras(doc: ShipItemDocument) -> dict:
+    """Additive response fields for ship item documents (pop.md shape + review metadata)."""
+    return {
+        "file_name": ship_item_document_file_name(doc),
+        "upload_date": doc.created_at,
+        "uploader": ship_item_document_uploader(doc),
+        "uploaded_by_user_id": getattr(doc, "uploaded_by_user_id", None),
+        "reviewed_by_user_id": getattr(doc, "reviewed_by_user_id", None),
+        "reviewed_at": getattr(doc, "reviewed_at", None),
+    }
+
+
 class DocumentService:
     """Service responsible for handling file uploads and storage."""
 
@@ -116,7 +144,8 @@ class DocumentService:
             container_id = doc.container_id,
             deleted = doc.deleted,
             created_at = doc.created_at,
-            updated_at = doc.updated_at        
+            updated_at = doc.updated_at,
+            **ship_item_document_extras(doc),
         )
 
 

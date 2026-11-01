@@ -166,6 +166,24 @@ class S3FileService:
                 detail="Failed to generate presigned URL"
             ) from exc
         
+    def generate_download_url(self, object_key: str, file_ext: str, download_name: str,
+                              expiration: int = 300) -> str:
+        """
+        Short-lived presigned GET URL that downloads as an attachment (sync, for sync endpoints).
+        Raises ClientError / BotoCoreError on failure; callers decide how to degrade.
+        """
+        safe_name = (download_name or "document").replace('"', "").replace("\r", "").replace("\n", "")
+        return self.s3_client.generate_presigned_url(
+            "get_object",
+            Params={
+                "Bucket": S3_BUCKET_NAME,
+                "Key": object_key,
+                "ResponseContentType": get_mime_type(file_ext),
+                "ResponseContentDisposition": f'attachment; filename="{safe_name}"',
+            },
+            ExpiresIn=expiration,
+        )
+
     async def delete_file(self, object_key: str) -> bool:
         """
         Deletes a file from S3 using its object key.

@@ -22,6 +22,8 @@ class DocumentStatusEnum(Enum):
     APPROVED = "approved"
     PENDING = "pending"
     IN_ACTIVE = "in_active"
+    # Explicit rejection (used by the proof-of-payment review; stored as "REJECTED", fits length 50)
+    REJECTED = "rejected"
 
 # FIXME add eum
 class DocumentEntityType(Enum):

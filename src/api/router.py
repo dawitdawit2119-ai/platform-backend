@@ -15,6 +15,7 @@ from src.api.endpoints import (
     price_quote,
     ship,
     ship_item,
+    proof_of_payment,
     ship_document,
     audit_log,
     payment,
@@ -68,6 +69,8 @@ api_router.include_router(ship_document.cs_router, prefix="/cs", tags=["Customer
 api_router.include_router(ship.transporter_router, prefix="/ship/transporter", tags=["Ship"], dependencies=APPROVED_ORG)
 api_router.include_router(ship.public_router, prefix="/track", tags=["Tracking"])
 
+# Proof of payment first: its static paths must win over /{ship_item_id}/documents/{document_id}
+api_router.include_router(proof_of_payment.router, prefix="/ship-item", tags=["ShipItem", "Proof of Payment"], dependencies=APPROVED_ORG)
 api_router.include_router(ship_item.router, prefix="/ship-item", tags=["ShipItem"], dependencies=APPROVED_ORG)
 api_router.include_router(payment.router, prefix="/payment", tags=["Payment"])
 

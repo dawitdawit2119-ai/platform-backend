@@ -100,6 +100,7 @@ DOCUMENT_LABELS: Dict[str, Dict[str, str]] = {
         "driver_id": "driver ID",
         "driver_license": "driving licence",
         "insurance": "insurance",
+        "proof_of_payment": "proof of payment",
     },
     "am": {
         "trade_licence": "የንግድ ፈቃድ",
@@ -108,6 +109,7 @@ DOCUMENT_LABELS: Dict[str, Dict[str, str]] = {
         "driver_id": "የሹፌር መታወቂያ",
         "driver_license": "መንጃ ፈቃድ",
         "insurance": "ኢንሹራንስ",
+        "proof_of_payment": "የክፍያ ማረጋገጫ",
     },
 }
 
@@ -442,6 +444,26 @@ TEMPLATES: Dict[str, Dict[str, Dict[str, str]]] = {
         "am": {
             "subject": "በመለያ ማመልከቻዎ ላይ ማስተካከያ ያስፈልጋል",
             "text": "{% if organization_name %}{{ organization_name }}: {% endif %}እባክዎ የመለያ ማመልከቻዎን ያስተካክሉ።{% if reason %} {{ reason }}{% endif %}{% if login_url %} {{ login_url }}{% endif %}",
+        },
+    },
+    E.POP_UPLOADED: {
+        "en": {
+            "subject": "Proof of payment uploaded for shipment {{ ref }}",
+            "text": "{{ shipper_name or 'The shipper' }} uploaded proof of payment for shipment {{ ref }}{% if item_count and item_count > 1 %} ({{ item_count }} items){% elif ship_item_id %} (item #{{ ship_item_id }}){% endif %}. Please review it.",
+        },
+        "am": {
+            "subject": "ለጭነት {{ ref }} የክፍያ ማረጋገጫ ተሰቅሏል",
+            "text": "{{ shipper_name or 'ላኪው' }} ለጭነት {{ ref }}{% if item_count and item_count > 1 %} ({{ item_count }} ዕቃዎች){% elif ship_item_id %} (ዕቃ #{{ ship_item_id }}){% endif %} የክፍያ ማረጋገጫ ሰቅሏል። እባክዎ ይገምግሙ።",
+        },
+    },
+    E.POP_REVIEWED: {
+        "en": {
+            "subject": "Proof of payment {% if approved %}approved{% else %}rejected{% endif %}: shipment {{ ref }}",
+            "text": "Your proof of payment for shipment {{ ref }}{% if ship_item_id %} (item #{{ ship_item_id }}){% endif %} was {% if approved %}approved{% else %}rejected{% endif %}{% if transporter_name %} by {{ transporter_name }}{% endif %}.{% if not approved %}{% if reason %} Reason: {{ reason }}.{% endif %} Please upload a new one.{% endif %}",
+        },
+        "am": {
+            "subject": "የክፍያ ማረጋገጫ {% if approved %}ጸድቋል{% else %}ውድቅ ተደርጓል{% endif %}: ጭነት {{ ref }}",
+            "text": "ለጭነት {{ ref }}{% if ship_item_id %} (ዕቃ #{{ ship_item_id }}){% endif %} ያቀረቡት የክፍያ ማረጋገጫ{% if transporter_name %} በ{{ transporter_name }}{% endif %} {% if approved %}ጸድቋል።{% else %}ውድቅ ተደርጓል።{% if reason %} ምክንያት: {{ reason }}።{% endif %} እባክዎ አዲስ ይስቀሉ።{% endif %}",
         },
     },
 }

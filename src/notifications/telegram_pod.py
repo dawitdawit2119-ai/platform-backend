@@ -79,6 +79,11 @@ def validate_pod_target(db: Session, upload, document_type: Optional[ShipItemDoc
         )
 
     doc_type = document_type or upload.document_type or ShipItemDocumentTypeEnum.PROOF_OF_DELIVERY
+    if doc_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT:
+        # Shipper-only document with its own review flow; never created from a transporter/driver upload
+        raise CustomHTTPException(status.HTTP_400_BAD_REQUEST,
+                                  "Proof of payment cannot be created from a Telegram upload",
+                                  code="POP_UPLOAD_NOT_ALLOWED")
     cid = container_id if container_id is not None else upload.container_id
     if cid is not None:
         link = db.scalars(select(ShipItemContainer.id).where(

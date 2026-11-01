@@ -21,6 +21,7 @@ from src.core.app_logging import logger
 from src.core.settings.compliance_settings import compliance_settings
 from src.models.compliance import CustomsDeclaration, CustomsDocument
 from src.models.models import Container, Organization, Ship, ShipDocument, ShipItem, ShipItemDocument
+from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.services.document import s3_service
 from src.services.s3_service import S3_BUCKET_NAME
 from src.services.ship_access import ACCESS_TRANSPORTER, ShipAccess
@@ -57,6 +58,7 @@ class VaultEntry:
     document_id: int
     document_type: str
     uploaded_at: Optional[datetime]
+    file_ext: Optional[str] = None
 
 
 def build_vault_entries(db: Session, access: ShipAccess) -> List[VaultEntry]:
@@ -73,7 +75,7 @@ def build_vault_entries(db: Session, access: ShipAccess) -> List[VaultEntry]:
             entries.append(VaultEntry(
                 arcname=f"01_shipment_documents/{dtype}_{d.id}{_ext(d.file_ext)}",
                 key=_object_key(d.file_path), category="shipment", document_id=d.id,
-                document_type=dtype, uploaded_at=d.created_at,
+                document_type=dtype, uploaded_at=d.created_at, file_ext=_ext(d.file_ext),
             ))
 
         # 02 - customs documents, one folder per declaration
@@ -91,7 +93,7 @@ def build_vault_entries(db: Session, access: ShipAccess) -> List[VaultEntry]:
             entries.append(VaultEntry(
                 arcname=f"02_customs/{folder}/{d.document_type.value}_{d.id}{_ext(d.file_ext)}",
                 key=_object_key(d.file_path), category="customs", document_id=d.id,
-                document_type=d.document_type.value, uploaded_at=d.created_at,
+                document_type=d.document_type.value, uploaded_at=d.created_at, file_ext=_ext(d.file_ext),
             ))
 
     # 03 - delivery documents per ship item / container
@@ -116,10 +118,13 @@ def build_vault_entries(db: Session, access: ShipAccess) -> List[VaultEntry]:
         item_folder = _safe(f"item_{item.id}_{transporter.name or transporter.id}")
         sub = _safe(f"container_{container.container_number}") if container else "all_containers"
         dtype = d.document_type.value
+        # Proof of payment (shipper -> transporter direct payment) gets its own folder
+        is_pop = d.document_type == ShipItemDocumentTypeEnum.PROOF_OF_PAYMENT
+        folder, category = ("04_payment", "payment") if is_pop else ("03_delivery", "delivery")
         entries.append(VaultEntry(
-            arcname=f"03_delivery/{item_folder}/{sub}/{dtype}_{d.id}{_ext(d.file_ext)}",
-            key=_object_key(d.file_path), category="delivery", document_id=d.id,
-            document_type=dtype, uploaded_at=d.created_at,
+            arcname=f"{folder}/{item_folder}/{sub}/{dtype}_{d.id}{_ext(d.file_ext)}",
+            key=_object_key(d.file_path), category=category, document_id=d.id,
+            document_type=dtype, uploaded_at=d.created_at, file_ext=_ext(d.file_ext),
         ))
 
     # Prefix with the tracking number and de-duplicate names
@@ -135,6 +140,19 @@ def build_vault_entries(db: Session, access: ShipAccess) -> List[VaultEntry]:
             seen[name] = 0
         e.arcname = name
     return entries[: compliance_settings.vault_max_documents]
+
+
+VAULT_DOWNLOAD_URL_SECONDS = 300
+
+
+def presigned_download_url(entry: VaultEntry, expiration: int = VAULT_DOWNLOAD_URL_SECONDS) -> Optional[str]:
+    """Short-lived download URL for one vault entry; None if presigning fails (listing still works)."""
+    try:
+        return s3_service.generate_download_url(
+            entry.key, entry.file_ext or "", entry.arcname.rsplit("/", 1)[-1], expiration=expiration)
+    except Exception as exc:
+        logger.warning(f"document_vault: presigning {entry.category} document {entry.document_id} failed: {exc}")
+        return None
 
 
 class _Sink(io.RawIOBase):
