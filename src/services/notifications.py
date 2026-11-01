@@ -62,6 +62,10 @@ class NotificationEvent:
     # reviewed (approved / rejected) -> shipper org
     POP_UPLOADED = "pop_uploaded"
     POP_REVIEWED = "pop_reviewed"
+    # Document verification: a hard check failed on an upload (uploader fixes it before CS looks);
+    # a verification was approved / auto-approved / rejected (uploader)
+    VERIFICATION_FAILED_CHECKS = "verification_failed_checks"
+    VERIFICATION_DECIDED = "verification_decided"
 
 
 def build_notification_message(

@@ -25,6 +25,8 @@ from src.jobs.compliance_reminders import ComplianceReminders, ComplianceSync
 from src.jobs.reconcile_payouts import ReconcilePayouts
 from src.jobs.dispatch_outbox import DispatchOutbox
 from src.jobs.flush_deferred_notifications import FlushDeferredNotifications
+from src.jobs.run_document_checks import RunDocumentChecks
+from src.jobs.verification_backfill import VerificationBackfill
 
 
 
@@ -53,6 +55,8 @@ JOB_REGISTRY: Dict[str, Type[Job]] = {
     "reconcile_payouts": ReconcilePayouts,            # every 15 min
     "dispatch_outbox": DispatchOutbox,                # every minute
     "flush_deferred_notifications": FlushDeferredNotifications,  # every 15 min
+    "run_document_checks": RunDocumentChecks,         # on demand (enqueued by uploads / CS recheck)
+    "verification_backfill": VerificationBackfill,    # one-off after the migration
 
 }
 

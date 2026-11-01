@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from src.domain.enums.document import DocumentTypeEnum,DocumentStatusEnum
 from src.domain.enums.ship_item import ShipItemDocumentTypeEnum
 from src.api.schemas.generic import PaginatedResponse
+from src.api.schemas.verification import VerificationSummary
 
 
 class DocumentResponse(BaseModel):
@@ -27,6 +28,10 @@ class DocumentResponse(BaseModel):
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
     status:DocumentStatusEnum
+    rejection_reason: Optional[str] = None
+    expired_at: Optional[datetime] = None
+    # Document verification summary (None for documents without a verification record)
+    verification: Optional[VerificationSummary] = None
 
     # validators
   

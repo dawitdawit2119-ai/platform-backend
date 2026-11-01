@@ -698,6 +698,11 @@ def request_changes(
             )
         doc.status = DocumentStatusEnum.IN_ACTIVE
         doc.rejection_reason = item.reason
+        # Mirror the rejection on the document verification record (if any)
+        from src.services.verification import service as verification_service
+
+        verification_service.sync_from_subject_decision(
+            db, verification_service.ST.ORG_DOCUMENT, doc.id, DocumentStatusEnum.IN_ACTIVE, actor_user_id, item.reason)
         rejected_docs.append({"document_type": doc.document_type.value, "reason": item.reason})
 
     now = _now()

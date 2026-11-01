@@ -37,6 +37,7 @@ from src.api.endpoints import (
     onboarding,
     payout_webhooks,
     dashboards,
+    verification,
 )
 from mock import telebirr_mock
 from src.core.settings.env import Environment
@@ -118,6 +119,11 @@ api_router.include_router(dashboards.router, prefix="/dashboards", tags=["Dashbo
 # Self sign-up and KYC review
 api_router.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
 api_router.include_router(onboarding.cs_router, prefix="/cs/onboarding", tags=["CustomerSupport"])
+
+# Document verification: CS review queue + uploader polling (no approval gate: onboarding orgs
+# upload KYC documents and poll their verification too)
+api_router.include_router(verification.cs_router, prefix="/cs", tags=["Document Verification"])
+api_router.include_router(verification.router, prefix="/verifications", tags=["Document Verification"])
 
 if settings.env == Environment.LOCAL or settings.env == Environment.DEV:
     api_router.include_router(telebirr_mock.router, prefix="/telebirr", tags=["TeleBirr-Mock"])

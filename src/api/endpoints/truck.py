@@ -12,7 +12,8 @@ from src.api.schemas.truck import TruckCreate, TruckPaginatedResponse, TruckStat
 from src.core.api_utils import build_filters
 from src.core.file_utils import validate_extension_from_filename
 from src.core.exceptions import CustomHTTPException
-from src.core.security.dependencies import transporter_only
+from src.core.security.dependencies import get_current_user, transporter_only
+from src.services.verification import service as verification_service
 from src.domain.enums.document import DocumentEntityType, DocumentTypeEnum,DocumentStatusEnum
 from src.models.models import Document, Truck
 from src.repositories.dependencies import get_tenant_aware_repository
@@ -136,6 +137,10 @@ async def upload_document(
     id: int,
     document_type: DocumentTypeEnum = Form(..., description="Type of the document"),
     file: UploadFile = File(..., description="The document file to upload"),
+    declared_fields: Optional[str] = Form(
+        None, description="Optional JSON object with the key fields typed by the uploader (document verification)"
+    ),
+    current_user: dict = Depends(get_current_user),
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: TruckRepository = Depends(get_truck_repo)
 ):
@@ -151,6 +156,11 @@ async def upload_document(
     truck = repo.get(id = id)
     file_ext = validate_extension_from_filename(file.filename)
 
+    declared = verification_service.parse_declared_fields_form(declared_fields)
+    file_sha256 = await verification_service.compute_upload_sha256(file)
+    # Libre / driver ID / licence go to CS review (document verification); other types stay approved
+    needs_review = verification_service.org_document_needs_review(document_type)
+    document_status = DocumentStatusEnum.PENDING if needs_review else DocumentStatusEnum.APPROVED
     # Create Document record
     document = {
         "document_type": document_type,
@@ -158,10 +168,23 @@ async def upload_document(
         "truck_id": id,
         "entity_type": DocumentEntityType.TRUCK,
         "file_ext":file_ext,
-        "status":DocumentStatusEnum.APPROVED
+        "status":document_status
 
     }
-    return repo_document.create(document)
+    created: Document = repo_document.create(document)
+    summary = None
+    if needs_review:
+        summary = await verification_service.record_upload(
+            repo_document.db,
+            subject_type=verification_service.ST.ORG_DOCUMENT,
+            subject_id=created.id,
+            doc_type=verification_service.doc_type_for_document(document_type),
+            organization_id=created.organization_id,
+            declared_fields=declared,
+            file_sha256=file_sha256,
+            uploaded_by_user_id=int(current_user["sub"]),
+        )
+    return verification_service.with_verification(created, summary)
 
 @router.get(
     "/{id}/documents",
@@ -175,7 +198,8 @@ async def get_documents(
     repo: TruckRepository = Depends(get_truck_repo)
 ):
     truck: Truck = repo.get(id = id)
-    return list(filter(lambda doc: not doc.deleted, truck.documents))
+    docs = list(filter(lambda doc: not doc.deleted, truck.documents))
+    return verification_service.attach_summaries(repo_document.db, verification_service.ST.ORG_DOCUMENT, docs)
 
 @router.get(
     "/{id}/documents/{document_id}",
@@ -191,11 +215,17 @@ async def get_document(
 ):
     truck = repo.get(id = id)
     document = repo_document.get(id = document_id)
+    verification_service.attach_summaries(repo_document.db, verification_service.ST.ORG_DOCUMENT, [document])
 
     return await DocumentService.to_document_response(doc=document)
 
 @router.patch(
+    "/{id}/documents/{document_id}",
+    summary="Update / re-upload document",
+)
+@router.patch(
     "{id}/documents/{document_id}",
+    include_in_schema=False,
     # response_model=DocumentResponse,  # or a pydantic response model if you prefer
     summary="Update document",
 )
@@ -204,6 +234,10 @@ async def update_document(
     document_id: int,
     document_type: Optional[DocumentTypeEnum] = Form(None, description="Type of the document"),
     file: Optional[UploadFile] = File(None, description="The document file to upload"),
+    declared_fields: Optional[str] = Form(
+        None, description="Optional JSON object with the key fields typed by the uploader (document verification)"
+    ),
+    current_user: dict = Depends(get_current_user),
     repo_document: DocumentRepository = Depends(get_document_repo),
     repo: TruckRepository = Depends(get_truck_repo)
 ):
@@ -219,17 +253,43 @@ async def update_document(
     document: Document = repo_document.get(id= document_id)
     if document.truck_id != truck.id: 
         raise HTTPException(status_code=403, detail="Forbidden: Document does not belong to the specified truck.")
+    declared = verification_service.parse_declared_fields_form(declared_fields)
+    file_sha256 = None
     if file:
         file_ext = validate_extension_from_filename(file.filename)
+        file_sha256 = await verification_service.compute_upload_sha256(file)
         document.file_path = str(await DocumentService.save_on_aws(file=file))
         document.file_ext = file_ext
 
     if document_type:
         document.document_type = document_type
     
+    # A new file (or a type change to a reviewed type) is a new submission for CS review
+    needs_review = verification_service.org_document_needs_review(document.document_type)
+    resubmitted = bool(file) or (declared is not None and document.status == DocumentStatusEnum.PENDING)
+    if needs_review and file:
+        document.status = DocumentStatusEnum.PENDING
+        document.rejection_reason = None
     repo_document.commit()
     repo_document.refresh(document)
-    return document
+    if needs_review and resubmitted:
+        if not file:
+            previous = verification_service.get_active(repo_document.db, verification_service.ST.ORG_DOCUMENT, document.id)
+            file_sha256 = previous.file_sha256 if previous else None
+        summary = await verification_service.record_upload(
+            repo_document.db,
+            subject_type=verification_service.ST.ORG_DOCUMENT,
+            subject_id=document.id,
+            doc_type=verification_service.doc_type_for_document(document.document_type),
+            organization_id=document.organization_id,
+            declared_fields=declared,
+            file_sha256=file_sha256,
+            uploaded_by_user_id=int(current_user["sub"]),
+        )
+    else:
+        summary = verification_service.summaries_for(
+            repo_document.db, verification_service.ST.ORG_DOCUMENT, [document.id]).get(document.id)
+    return verification_service.with_verification(document, summary)
 
 
 @router.delete(
@@ -248,4 +308,6 @@ async def delete_document(
     success = repo_document.soft_delete(id = document_id) 
     if not success:
         raise HTTPException(status_code=404, detail="Document not found or already deleted")
+    verification_service.supersede_for_subject(repo_document.db, verification_service.ST.ORG_DOCUMENT, document_id)
+    repo_document.db.commit()
     return None

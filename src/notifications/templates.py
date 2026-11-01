@@ -101,6 +101,10 @@ DOCUMENT_LABELS: Dict[str, Dict[str, str]] = {
         "driver_license": "driving licence",
         "insurance": "insurance",
         "proof_of_payment": "proof of payment",
+        "bill_of_lading": "bill of lading",
+        "packing_list": "packing list",
+        "commission_receipt": "commission payment receipt",
+        "other": "document",
     },
     "am": {
         "trade_licence": "የንግድ ፈቃድ",
@@ -110,6 +114,10 @@ DOCUMENT_LABELS: Dict[str, Dict[str, str]] = {
         "driver_license": "መንጃ ፈቃድ",
         "insurance": "ኢንሹራንስ",
         "proof_of_payment": "የክፍያ ማረጋገጫ",
+        "bill_of_lading": "የጭነት ማስረጃ (ቢል ኦፍ ሌዲንግ)",
+        "packing_list": "የዕቃ ዝርዝር (ፓኪንግ ሊስት)",
+        "commission_receipt": "የኮሚሽን ክፍያ ደረሰኝ",
+        "other": "ሰነድ",
     },
 }
 
@@ -464,6 +472,26 @@ TEMPLATES: Dict[str, Dict[str, Dict[str, str]]] = {
         "am": {
             "subject": "የክፍያ ማረጋገጫ {% if approved %}ጸድቋል{% else %}ውድቅ ተደርጓል{% endif %}: ጭነት {{ ref }}",
             "text": "ለጭነት {{ ref }}{% if ship_item_id %} (ዕቃ #{{ ship_item_id }}){% endif %} ያቀረቡት የክፍያ ማረጋገጫ{% if transporter_name %} በ{{ transporter_name }}{% endif %} {% if approved %}ጸድቋል።{% else %}ውድቅ ተደርጓል።{% if reason %} ምክንያት: {{ reason }}።{% endif %} እባክዎ አዲስ ይስቀሉ።{% endif %}",
+        },
+    },
+    E.VERIFICATION_FAILED_CHECKS: {
+        "en": {
+            "subject": "Please fix your {{ document }}{% if ref %} (shipment {{ ref }}){% endif %}",
+            "text": "Your {{ document }}{% if ref %} for shipment {{ ref }}{% endif %} has {{ failed_count }} problem(s){% if first_problem %}: {{ first_problem }}{% endif %}. Please correct it and upload again.",
+        },
+        "am": {
+            "subject": "እባክዎ {{ document }}ዎን ያስተካክሉ{% if ref %} (ጭነት {{ ref }}){% endif %}",
+            "text": "{% if ref %}ለጭነት {{ ref }} {% endif %}የሰቀሉት {{ document }} {{ failed_count }} ችግር(ዎች) አሉት{% if first_problem %}: {{ first_problem }}{% endif %}። እባክዎ አስተካክለው እንደገና ይስቀሉ።",
+        },
+    },
+    E.VERIFICATION_DECIDED: {
+        "en": {
+            "subject": "{{ document|capitalize }} {% if approved %}approved{% else %}rejected{% endif %}{% if ref %}: shipment {{ ref }}{% endif %}",
+            "text": "Your {{ document }}{% if ref %} for shipment {{ ref }}{% endif %} was {% if approved %}approved{% else %}rejected{% endif %}.{% if not approved %}{% if reason %} Reason: {{ reason }}.{% endif %}{% if note %} {{ note }}{% endif %} Please upload a new one.{% endif %}",
+        },
+        "am": {
+            "subject": "{{ document }} {% if approved %}ጸድቋል{% else %}ውድቅ ተደርጓል{% endif %}{% if ref %}: ጭነት {{ ref }}{% endif %}",
+            "text": "{% if ref %}ለጭነት {{ ref }} {% endif %}ያቀረቡት {{ document }} {% if approved %}ጸድቋል።{% else %}ውድቅ ተደርጓል።{% if reason %} ምክንያት: {{ reason }}።{% endif %}{% if note %} {{ note }}{% endif %} እባክዎ አዲስ ይስቀሉ።{% endif %}",
         },
     },
 }

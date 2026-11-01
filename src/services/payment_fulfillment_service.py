@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from src.core.app_logging import logger
 from src.core.db.session import SessionLocal
 from src.core.db.unit_of_work import unit_of_work
+from src.domain.enums.payment import ConfirmationMethodEnum
 from src.domain.enums.ship_item import ShipItemStatusEnum
 from src.domain.ship_status import sync_ship_status
 from src.models.models import Payment, ShipItem
@@ -194,6 +195,106 @@ def fulfill_payment_by_payment_id(payment_id) -> Tuple[bool, List[Dict[str, Any]
     return outcome.transitioned, outcome.email_messages
 
 
+
+# ---------------------------------------------------------------------------
+# Manual (receipt) confirmation by CS - shared by PATCH /cs/payments/confirm/{id} and the
+# document verification approve endpoint / rule auto-approval (one code path).
+# ---------------------------------------------------------------------------
+@dataclass
+class ManualConfirmationOutcome:
+    payment: Payment
+    fulfillment: FulfillmentResult
+    email_messages: List[Dict[str, Any]] = field(default_factory=list)
+
+
+def confirm_manual_payment(
+    payment_repo: PaymentRepository,
+    ship_repo: ShipRepository,
+    ship_item_repo: ShipItemRepository,
+    payment_id: int,
+    on_confirmed: Optional[Callable[[Payment], None]] = None,
+) -> ManualConfirmationOutcome:
+    """
+    Validate and confirm a manual payment request: mark paid + start ship items + sync ship
+    status in ONE transaction (commits). `on_confirmed(payment)` runs inside that transaction
+    (e.g. to update the document verification record) and rolls back with it.
+
+    Raises 409 PAYMENT_ALREADY_PAID / PAYMENT_NOT_MANUAL / PAYMENT_DETAILS_MISSING,
+    400 PAYMENT_HAS_NO_SHIP_ITEMS. After it returns, call
+    `publish_manual_confirmation_side_effects` (emails + ship status notifications).
+    """
+    from fastapi import status as http_status
+
+    from src.core.exceptions import CustomHTTPException
+    from src.validation.payment import validate_manual_confirmation
+
+    payment: Payment = payment_repo.get(id=payment_id)
+    if payment.paid:
+        raise CustomHTTPException(
+            http_status.HTTP_409_CONFLICT,
+            f"Payment {payment_id} is already paid",
+            code="PAYMENT_ALREADY_PAID",
+        )
+    validate_manual_confirmation(payment=payment)
+    if not payment.ship_items:
+        raise CustomHTTPException(
+            http_status.HTTP_400_BAD_REQUEST,
+            f"Payment {payment_id} has no ship items",
+            code="PAYMENT_HAS_NO_SHIP_ITEMS",
+        )
+
+    with unit_of_work(payment_repo, ship_repo, ship_item_repo):
+        fulfillment = PaymentFulfillmentService(payment_repo, ship_item_repo, ship_repo).fulfill(payment)
+        if not fulfillment:
+            # Lost a race with another confirmation (row is locked, re-checked)
+            raise CustomHTTPException(
+                http_status.HTTP_409_CONFLICT,
+                f"Payment {payment_id} is already paid",
+                code="PAYMENT_ALREADY_PAID",
+            )
+        email_messages = build_payment_paid_email_messages(payment)
+        if on_confirmed is not None:
+            on_confirmed(payment)
+    return ManualConfirmationOutcome(payment=payment, fulfillment=fulfillment, email_messages=email_messages)
+
+
+async def publish_manual_confirmation_side_effects(sqs_client, db_session, outcome: ManualConfirmationOutcome) -> None:
+    """After commit: transporter paid + shipper moving emails (outbox on failure), ship status notifications."""
+    from src.notifications.hooks import on_ship_status_changes
+    from src.notifications.outbox import publish_many_or_enqueue
+
+    await publish_many_or_enqueue(sqs_client, db_session, outcome.email_messages)
+    # ACCEPTED_BY_SHIPPER -> ALLOCATED / READY_FOR_PICKUP (never raises)
+    await on_ship_status_changes(outcome.fulfillment.status_changes, sqs_client=sqs_client)
+
+
+def reject_manual_payment(payment: Payment, reason: Optional[str]) -> None:
+    """
+    CS rejects a manual confirmation request (no commit). The payment stays unpaid and goes back
+    to SYSTEM confirmation, so the transporter can pay by Telebirr or submit a new receipt; the
+    rejection reason is kept in manual_payment_details for the transporter to see.
+    """
+    from fastapi import status as http_status
+
+    from src.core.exceptions import CustomHTTPException
+
+    if payment.paid:
+        raise CustomHTTPException(
+            http_status.HTTP_409_CONFLICT,
+            f"Payment {payment.id} is already paid",
+            code="PAYMENT_ALREADY_PAID",
+        )
+    if payment.confirmation_method != ConfirmationMethodEnum.MANUAL:
+        raise CustomHTTPException(
+            http_status.HTTP_409_CONFLICT,
+            "Only payments the transporter submitted for manual confirmation can be rejected",
+            code="PAYMENT_NOT_MANUAL",
+        )
+    details = dict(payment.manual_payment_details or {})
+    details["rejection_reason"] = (reason or "")[:500] or None
+    payment.manual_payment_details = details
+    payment.confirmation_method = ConfirmationMethodEnum.SYSTEM
+
 __all__ = [
     "FulfillmentOutcome",
     "FulfillmentResult",
@@ -202,4 +303,8 @@ __all__ = [
     "fulfill_payment_by_payment_id_detailed",
     "build_payment_paid_email_messages",
     "fulfill_payment_by_payment_id",
+    "ManualConfirmationOutcome",
+    "confirm_manual_payment",
+    "publish_manual_confirmation_side_effects",
+    "reject_manual_payment",
 ]

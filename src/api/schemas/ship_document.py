@@ -11,6 +11,7 @@ from pydantic import (
 
 from src.domain.enums.document import ShipDocumentTypeEnum, DocumentStatusEnum
 from src.api.schemas.generic import PaginatedResponse
+from src.api.schemas.verification import VerificationSummary
 
 
 # Create
@@ -145,6 +146,8 @@ class ShipDocumentResponse(BaseModel):
 
     created_at: datetime
     updated_at: datetime
+    # Document verification summary (None for documents without a verification record)
+    verification: Optional[VerificationSummary] = None
 # pagination
 class ShipDocumentPaginatedResponse(PaginatedResponse):
     items: List[ShipDocumentResponse]

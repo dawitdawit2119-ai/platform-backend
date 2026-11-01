@@ -7,7 +7,7 @@ from src.core.file_utils import validate_extension_from_filename
 from src.core.settings.settings import settings
 from src.core.app_logging import logger
 from src.core.exceptions import CustomHTTPException
-from src.core.security.dependencies import require_roles,transporter_only
+from src.core.security.dependencies import get_current_user, require_roles,transporter_only
 from src.core.security.roles import Roles
 from src.domain.enums.payment import ConfirmationMethodEnum
 from src.models.models import Payment, PaymentShip
@@ -22,6 +22,7 @@ from src.api.schemas.transporter import TelebirrOrderCreate,ShipperInfoResponse
 from src.api.schemas.generic import GenericCUDResponse
 from src.services.document import DocumentService
 from src.validation.payment import validate_request_manual_confirmation
+from src.services.verification import service as verification_service
 
 get_user_aware_ship_repo = get_user_aware_repository(ShipRepository)
 get_payment_ship_repo = get_user_aware_repository(PaymentShipRepository)
@@ -135,10 +136,18 @@ async def manual_confirmation_request(
     date: Optional[datetime] = Form(None),
     note: Optional[str] = Form(None),
     reference_doc_file: Optional[UploadFile] = File(None),  # the actual file
+    # Document verification (commission receipt). All optional so old clients keep working.
+    amount: Optional[float] = Form(None, description="Amount paid in ETB"),
+    bank: Optional[str] = Form(None, description="cbe | telebirr | cbe_birr | awash | dashen | abyssinia | other"),
+    account_suffix: Optional[str] = Form(None, description="Last 8 digits of the paying account (CBE lookup)"),
+    declared_fields: Optional[str] = Form(
+        None, description="Optional JSON object: reference_id, amount, bank, account_suffix, paid_on (YYYY-MM-DD)"
+    ),
     payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
     payment_repo: PaymentRepository=Depends(get_payment_repo),
     user: dict = Depends(transporter_only)
     ):
+    declared = verification_service.parse_declared_fields_form(declared_fields)
     
     payment_ship: PaymentShip = payment_ship_repo.get_by_payment_ship_transporter_with_payment_flag(
         payment_id=payment_id,
@@ -159,7 +168,9 @@ async def manual_confirmation_request(
     validate_request_manual_confirmation(payment=payment)
 
     reference_doc = None
+    file_sha256 = None
     if reference_doc_file:
+        file_sha256 = await verification_service.compute_upload_sha256(reference_doc_file)
         reference_doc: str = await DocumentService.save_on_aws_for_payment_reference_doc(file=reference_doc_file, public=False)
 
     manual_payment_details = ManualPaymenConfirmationtDetails(
@@ -168,12 +179,35 @@ async def manual_confirmation_request(
         reference_doc_ext=validate_extension_from_filename(reference_doc_file.filename) if reference_doc_file else None,
         reference_url=reference_url,
         date=date,
-        note=note
+        note=note,
+        amount=amount,
+        bank=bank.strip().lower() if bank else None,
+        account_suffix=account_suffix.strip() if account_suffix else None,
     )
     payment_repo.request_manual_confirmation(
         id=payment.id,
-        details=manual_payment_details.model_dump()
+        details=manual_payment_details.model_dump(mode="json", exclude={"presigned_url"})
     )
+
+    # Declared fields: the JSON object wins; plain form fields fill the gaps. Only the legacy
+    # reference_id / date (no amount, bank, JSON) counts as "nothing declared" (checks skipped).
+    if declared is not None or amount is not None or bank or account_suffix:
+        declared = dict(declared or {})
+        for key, value in (("reference_id", reference_id), ("amount", amount), ("bank", bank),
+                           ("account_suffix", account_suffix), ("paid_on", date.date().isoformat() if date else None)):
+            if value not in (None, "") and declared.get(key) in (None, ""):
+                declared[key] = value
+    summary = await verification_service.record_upload(
+        payment_repo.db,
+        subject_type=verification_service.ST.MANUAL_PAYMENT,
+        subject_id=payment.id,
+        doc_type=verification_service.COMMISSION_RECEIPT,
+        organization_id=int(user.get("organization_id")),
+        declared_fields=declared,
+        file_sha256=file_sha256,
+        uploaded_by_user_id=int(user["sub"]),
+    )
+    return {"status": True, "payment_id": payment.id, "verification": summary}
 
 
 

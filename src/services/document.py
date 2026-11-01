@@ -3,7 +3,7 @@
 import os
 import uuid
 from pathlib import Path
-from typing import Set
+from typing import Optional, Set
 
 from fastapi import UploadFile, HTTPException, status
 
@@ -89,7 +89,7 @@ class DocumentService:
         )
         
     @classmethod
-    async def to_document_response(cls, doc: Document) -> DocumentResponse:
+    async def to_document_response(cls, doc: Document, verification: Optional[dict] = None) -> DocumentResponse:
         # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)
         presigned_url = await s3_service.generate_presigned_url(doc.file_path,doc.file_ext)
         
@@ -102,11 +102,14 @@ class DocumentService:
             driver_id=doc.driver_id if hasattr(doc, "driver_id") else None,
             created_at = doc.created_at,
             updated_at = doc.updated_at,
-            presigned_url = presigned_url
+            presigned_url = presigned_url,
+            rejection_reason=getattr(doc, "rejection_reason", None),
+            expired_at=getattr(doc, "expired_at", None),
+            verification=verification if verification is not None else getattr(doc, "verification", None),
         )
     
     @classmethod
-    async def to_ship_document_response(cls, doc: ShipDocument) -> ShipDocumentResponse:
+    async def to_ship_document_response(cls, doc: ShipDocument, verification: Optional[dict] = None) -> ShipDocumentResponse:
         # presigned_url = await DocumentService.generate_presigned_url(doc.file_path)
         presigned_url = await s3_service.generate_presigned_url(doc.file_path,doc.file_ext)
         
@@ -121,7 +124,8 @@ class DocumentService:
             status=doc.status,
             file_ext=doc.file_ext,
             expired_at=doc.expired_at,
-            rejection_reason=doc.rejection_reason        
+            rejection_reason=doc.rejection_reason,
+            verification=verification if verification is not None else getattr(doc, "verification", None),
         )
     
     @classmethod

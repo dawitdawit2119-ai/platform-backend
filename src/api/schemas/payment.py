@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import UUID4, BaseModel, ConfigDict, Field, computed_field, condecimal
 
 from src.api.schemas.generic import PaginatedResponse
+from src.api.schemas.verification import VerificationSummary
 from src.domain.enums.payment import ConfirmationMethodEnum, PaymentMethodEnum, PaymentTypeEnum
 
 class ManualPaymenConfirmationtDetails(BaseModel):
@@ -19,6 +20,12 @@ class ManualPaymenConfirmationtDetails(BaseModel):
     date: Optional[datetime] = None
     note: Optional[str] = Field(None, description="Any extra comment or description")
     presigned_url: Optional[str] = Field(None, description="Pre-signed url")
+    # Document verification (commission receipt) - declared by the transporter
+    amount: Optional[float] = Field(None, description="Amount paid (ETB) as typed by the transporter")
+    bank: Optional[str] = Field(None, description="cbe | telebirr | cbe_birr | awash | dashen | abyssinia | other")
+    account_suffix: Optional[str] = Field(None, description="Last 8 digits of the paying account (CBE lookup)")
+    # Set when CS rejects the manual confirmation request (the transporter can submit again)
+    rejection_reason: Optional[str] = Field(None, description="Why CS rejected the receipt")
     model_config = {"extra": "forbid"}
 
     
@@ -36,6 +43,8 @@ class PaymentResponse(BaseModel):
     paid: bool
     confirmation_method: ConfirmationMethodEnum
     manual_payment_details: Optional[ManualPaymenConfirmationtDetails]
+    # Document verification summary of the manual confirmation request (commission receipt)
+    verification: Optional[VerificationSummary] = None
 
      # Extra fields for string representation
 

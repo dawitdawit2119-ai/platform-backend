@@ -50,7 +50,13 @@ from src.api.endpoints import ship_document
 from src.services.document import DocumentService
 from src.validation.payment import validate_manual_confirmation
 from src.validation.public_tracking import validate_tracking_number, validate_tracking_ship_status
-from src.services.payment_fulfillment_service import PaymentFulfillmentService, build_payment_paid_email_messages
+from src.services.payment_fulfillment_service import (
+    PaymentFulfillmentService,
+    build_payment_paid_email_messages,
+    confirm_manual_payment,
+    publish_manual_confirmation_side_effects,
+)
+from src.services.verification import service as verification_service
 from src.core.db.unit_of_work import unit_of_work
 from src.domain.ship_status import ACTIVE_SHIP_STATUSES
 from src.services.finance_hooks import record_quote_acceptance
@@ -989,10 +995,14 @@ def get_payment_for_ship(
     transporter_id: int = Depends(get_current_user_tenant),
     payment_ship_repo: PaymentShipRepository = Depends(get_payment_ship_repo),
 ):
-    return payment_ship_repo.get_payments_by_ship_and_transporter(
+    payments = payment_ship_repo.get_payments_by_ship_and_transporter(
         ship_id=ship_id,
         transporter_id=transporter_id,
     )
+    # Additive: verification summary of the manual confirmation request (commission receipt)
+    verification_service.attach_summaries(
+        payment_ship_repo.db, verification_service.ST.MANUAL_PAYMENT, list(payments or []))
+    return payments
 
 
 
@@ -1014,6 +1024,7 @@ async def get_ship_documents_for_cs(
     ship_repo.get(ship_id)
 
     docs = document_repo.get_by_ship_id(ship_id)
+    verification_service.attach_summaries(document_repo.db, verification_service.ST.SHIP_DOCUMENT, list(docs))
 
     documents = [
         await DocumentService.to_ship_document_response(doc=doc)
@@ -1273,45 +1284,24 @@ async def confirm_manual_payment_by_cs(
     repo: PaymentRepository = Depends(get_user_aware_payment_repo),
     ship_repo: ShipRepository = Depends(get_user_aware_ship_repo),
     ship_item_repo: ShipItemRepository = Depends(get_ship_item_repo),
-    sqs_client = Depends(get_sqs_client)
+    sqs_client = Depends(get_sqs_client),
+    current_user: dict = Depends(get_current_user),
 
 ):
-    payment: Payment = repo.get(id=id)
-    if payment.paid:
-        raise CustomHTTPException(
-            status.HTTP_409_CONFLICT,
-            f"Payment {id} is already paid",
-            code="PAYMENT_ALREADY_PAID",
-        )
-    validate_manual_confirmation(payment=payment)
-    if not payment.ship_items:
-        raise CustomHTTPException(
-            status.HTTP_400_BAD_REQUEST,
-            f"Payment {id} has no ship items",
-            code="PAYMENT_HAS_NO_SHIP_ITEMS",
-        )
+    actor_user_id = int(current_user["sub"])
 
-    # Mark paid + start ship items + sync ship status in one transaction
-    with unit_of_work(repo, ship_repo, ship_item_repo):
-        fulfillment_service = PaymentFulfillmentService(repo, ship_item_repo, ship_repo)
-        fulfillment = fulfillment_service.fulfill(payment)
-        if not fulfillment:
-            # Lost a race with another confirmation (row is locked, re-checked)
-            raise CustomHTTPException(
-                status.HTTP_409_CONFLICT,
-                f"Payment {id} is already paid",
-                code="PAYMENT_ALREADY_PAID",
-            )
-        email_messages = build_payment_paid_email_messages(payment)
+    # Same code path as POST /cs/verifications/{id}/approve for commission receipts:
+    # mark paid + start ship items + sync ship status + verification record in one transaction
+    def _sync_verification(p: Payment) -> None:
+        verification_service.sync_from_subject_decision(
+            repo.db, verification_service.ST.MANUAL_PAYMENT, p.id, DocumentStatusEnum.APPROVED, actor_user_id)
+
+    outcome = confirm_manual_payment(repo, ship_repo, ship_item_repo, id, on_confirmed=_sync_verification)
+    payment: Payment = outcome.payment
 
     # Transporter paid email + shipper transporter-moving email, after commit.
     # A failed SQS publish lands in the outbox (dispatch_outbox job) instead of being lost.
-    from src.notifications.hooks import on_ship_status_changes
-    from src.notifications.outbox import publish_many_or_enqueue
-
-    await publish_many_or_enqueue(sqs_client, repo.db, email_messages)
-    # ACCEPTED_BY_SHIPPER -> ALLOCATED / READY_FOR_PICKUP (never raises)
-    await on_ship_status_changes(fulfillment.status_changes, sqs_client=sqs_client)
+    await publish_manual_confirmation_side_effects(sqs_client, repo.db, outcome)
 
     return GenericCUDResponse(
         status=True,
