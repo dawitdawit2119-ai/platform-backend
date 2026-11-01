@@ -127,7 +127,22 @@ Known gaps:
 - Shipper "proof of payment" upload uses a `proof_of_payment` document type the backend doesn't have (likely on another backend branch).
 - Small API improvements requested by the frontend: tracking numbers on invoice lines, container numbers in `containers_missing_free_time`, download URLs in the document vault listing, multi-status ship filter.
 
-## 8. Open questions
+## 8. All four apps updated (2026-11-01)
+
+| Repo | Branch | Key commits | Checks |
+|---|---|---|---|
+| platform-backend | `feature/marketplace-platform` | proof of payment `256311b`, back-office fixes `4af3cf3`, migration head `5e3f2c9a7d64` | compiles, app loads (358 routes), migrations render to SQL |
+| shipper | `feature/marketplace-features` | `3264450`, `94f6e52` | tsc 0 errors, ESLint clean |
+| transporter | `feature/marketplace-features` | your WIP `c9c9d46`, ours `eb180bf`, PoP wiring `c34f6e6` | tsc 0 errors; 22 older ESLint errors in untouched files |
+| back-office | `feature/marketplace-features` (from `WP-274…`) | your WIP `93fb472`, ours `d4883f3` | tsc 0 errors, ESLint clean |
+
+Nothing is pushed; `main` (and `WP-274…`) are untouched. Nothing has been run against a database or a running backend yet.
+
+Decisions needed:
+- **Proof of payment vs platform payouts:** a shipment paid directly (proof of payment) still creates a platform payable and invoice line on delivery. Recommended: a per-shipper / per-shipment "pays directly" flag that skips platform invoicing and payouts.
+- Credit terms have no `notes` in the API response, so the back-office can't show existing notes.
+
+## 9. Open questions
 
 - Is CS meant to review and approve the Bill of Lading and Packing List, or is auto-approval intended?
 - When a shipper accepts only some ship items, what should happen to the remaining containers: re-price, return to `created`, or cancel?
