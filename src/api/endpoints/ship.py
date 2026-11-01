@@ -198,8 +198,8 @@ def list_ships(
 ):
 
     filters = {
-        "origin": origin.name if origin else None,
-        "destination": destination.name if destination else None,
+        "origin": origin,
+        "destination": destination,
         "status": parse_ship_statuses(status, statuses) or None,
     }
 
@@ -227,12 +227,14 @@ def list_ships_for_cs(
     status: Optional[List[str]] = Query(
         None, description="Ship status; repeat (?status=a&status=b) or comma-separate for several"),
     statuses: Optional[str] = Query(None, description="Comma-separated ship statuses, e.g. priced,in_transit"),
+    search: Optional[str] = Query(None, description="Partial tracking number"),
 
     repo: ShipRepository = Depends(get_user_aware_ship_repo),
 ):
     filters = {
-        "origin": origin.name if origin else None,
-        "destination": destination.name if destination else None,
+        "tracking_number": search.strip() if search and search.strip() else None,
+        "origin": origin,
+        "destination": destination,
         "status": parse_ship_statuses(status, statuses) or None,
     }
 
@@ -1310,3 +1312,13 @@ async def confirm_manual_payment_by_cs(
     await publish_many_or_enqueue(sqs_client, repo.db, email_messages)
     # ACCEPTED_BY_SHIPPER -> ALLOCATED / READY_FOR_PICKUP (never raises)
     await on_ship_status_changes(fulfillment.status_changes, sqs_client=sqs_client)
+
+    return GenericCUDResponse(
+        status=True,
+        success_message=f"Payment {id} confirmed",
+        result={
+            "payment_id": id,
+            "paid": True,
+            "ship_ids": sorted({item.ship_id for item in payment.ship_items}),
+        },
+    )
