@@ -46,6 +46,23 @@ ask_yes() {  # ask_yes "Question" y|n [NAME]
 
 dc() { "${COMPOSE[@]}" "$@"; }
 
+retry() {  # retry N command... (slow or dropping connections are common; downloads resume)
+    local tries=$1 n=1
+    shift
+    until "$@"; do
+        [ "$n" -ge "$tries" ] && return 1
+        warn "Attempt $n failed (network?). Retrying in 15 s..."
+        n=$((n + 1))
+        sleep 15
+    done
+}
+
+build_and_start() {
+    retry 4 dc pull --policy missing --quiet db storage nginx backup || die "Couldn't download the images. Check the internet connection and run the command again."
+    retry 4 dc build || die "Couldn't build the app image. Check the internet connection and run the command again."
+    dc up -d --remove-orphans
+}
+
 need_env() { [ -f "$ENV_FILE" ] || die "No .env.production yet. Run: sudo ./wetruck install"; }
 
 need_docker_access() {
@@ -286,7 +303,7 @@ cmd_install() {
     fi
 
     step "Building and starting (the first time takes a few minutes)"
-    dc up -d --build --remove-orphans
+    build_and_start
 
     step "Waiting for the API"
     if wait_healthy; then
@@ -338,7 +355,7 @@ cmd_update() {
     step "Backing up before the update"
     cmd_backup
     step "Rebuilding and restarting (database migrations run automatically)"
-    dc up -d --build --remove-orphans
+    build_and_start
     if wait_healthy; then ok "Updated and healthy"; else die "API unhealthy after update. See: ./wetruck logs api"; fi
     docker image prune -f >/dev/null 2>&1 || true
 }
