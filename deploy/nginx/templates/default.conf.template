@@ -1,0 +1,67 @@
+# Rendered by the nginx image (envsubst) from API_DOMAIN, FILES_DOMAIN and UPLOAD_LIMIT.
+
+server_tokens off;
+
+# HTTP: Let's Encrypt challenges, everything else goes to HTTPS
+server {
+    listen 80;
+    server_name ${API_DOMAIN} ${FILES_DOMAIN};
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+# API
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${API_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${API_DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:SSL:10m;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    client_max_body_size ${UPLOAD_LIMIT};
+
+    location / {
+        proxy_pass http://api:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        # Overwrite (don't append): uvicorn trusts this header and the login rate limits key on it.
+        # If a CDN/load balancer sits in front, set the real client IP from its header instead.
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}
+
+# File storage (MinIO). Presigned URLs are signed for this host, so Host must pass through.
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${FILES_DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${API_DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${API_DOMAIN}/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    add_header Strict-Transport-Security "max-age=31536000" always;
+
+    client_max_body_size ${UPLOAD_LIMIT};
+
+    location / {
+        proxy_pass http://minio:9000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+    }
+}

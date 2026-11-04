@@ -96,3 +96,7 @@ uploads/
 
 .aws-sam/
 samconfig.toml
+
+# Self-hosting: real settings and local backups stay on the server
+!.env.production.example
+backups/

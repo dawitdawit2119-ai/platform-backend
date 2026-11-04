@@ -1,0 +1,42 @@
+# Self-hosted image (API, worker, scheduler, migrations). The AWS Lambda image is ./Dockerfile.
+FROM python:3.12-slim-bookworm
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# WeasyPrint (PDF receipts) needs Pango/HarfBuzz; curl is used by the health check
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        libpango-1.0-0 \
+        libpangoft2-1.0-0 \
+        libharfbuzz0b \
+        libharfbuzz-subset0 \
+        libffi8 \
+        libjpeg62-turbo \
+        libopenjp2-7 \
+        shared-mime-info \
+        fonts-dejavu-core \
+        curl \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /app
+
+COPY requirements.txt .
+RUN pip install -r requirements.txt
+
+COPY . .
+
+# Run as an unprivileged user; uploads/ is the only directory the app writes to
+RUN useradd --create-home --uid 10001 app \
+    && mkdir -p /app/uploads \
+    && chown -R app:app /app/uploads
+USER app
+
+EXPOSE 8000
+
+# --proxy-headers + FORWARDED_ALLOW_IPS: take the client IP from nginx's X-Forwarded-For.
+# Without it every request looks like it comes from nginx and the login rate limits lock
+# out all users at once. The API port must only be reachable from nginx.
+ENV WEB_CONCURRENCY=4 FORWARDED_ALLOW_IPS=*
+CMD ["sh", "-c", "exec uvicorn src.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY} --proxy-headers --forwarded-allow-ips \"${FORWARDED_ALLOW_IPS}\" --timeout-keep-alive 30"]

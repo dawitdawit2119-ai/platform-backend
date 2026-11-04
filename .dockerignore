@@ -1,0 +1,19 @@
+.git
+venv
+.venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+uploads
+backups
+tests
+# Never bake secrets into the image; Compose passes them at runtime
+.env
+.env.*
+!.env.production.example
+.first_run.env
+temp_env.txt
+pytest.ini
+*.bat
+*.ps1
+q

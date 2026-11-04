@@ -105,7 +105,7 @@ Migration: `alembic/versions/20261030T120000_3c1f0a7e9b42_marketplace_features.p
 Before going live:
 - Run the migration and the tests on a `*_test` database; then on DEV.
 - Frontend: password-reset confirm needs `email`; new captcha after every failed login; access tokens last 60 min (call `/refresh` on 401); users log in once after deploy; `AUTH_COOKIE_SAMESITE=none` if frontend and API are on different sites.
-- Schedule jobs (EventBridge → SQS): `expire_load_offers` 5 min, `compliance_sync` hourly, daily `payout_sla_check`, `demurrage_check`, `compliance_reminders`, `expire_contract_rates`, `driver_scorecard_backfill`.
+- Schedule jobs (self-hosted: `src/scheduler.py` does this; on AWS: EventBridge → SQS): `expire_load_offers` 5 min, `compliance_sync` hourly, daily `payout_sla_check`, `demurrage_check`, `compliance_reminders`, `expire_contract_rates`, `driver_scorecard_backfill`.
 - Check one real GPS51 `raw_payload` for the speed unit and set `TRACKING_GPS_SPEED_UNIT`; seed geofences (`POST /cs/tracking/geofences/seed-defaults`) and refine their approximate coordinates.
 - Partners/credentials: AfroMessage token + sender ID, Telegram bot token + webhook secrets, payout provider (bank/Telebirr B2C), insurer.
 
@@ -142,7 +142,19 @@ Decisions needed:
 - **Proof of payment vs platform payouts:** a shipment paid directly (proof of payment) still creates a platform payable and invoice line on delivery. Recommended: a per-shipper / per-shipment "pays directly" flag that skips platform invoicing and payouts.
 - Credit terms have no `notes` in the API response, so the back-office can't show existing notes.
 
-## 9. Open questions
+## 9. Self-hosting in Ethiopia (2026-11-04)
+
+Decision: no AWS; the backend runs on a server in Ethiopia (Data Protection Proclamation 1321/2024 restricts moving personal data abroad). Guide: `docs/self-hosting.md`.
+
+- `docker-compose.prod.yml`: nginx (TLS, Let's Encrypt), api (uvicorn), worker, scheduler, PostGIS 16, MinIO, one-shot migrate + bucket init, nightly `pg_dump` backup. Settings: `.env.production.example`.
+- Files: `STORAGE_BACKEND=minio` (S3 API, path-style; presigned URLs signed for `S3_PUBLIC_ENDPOINT_URL`).
+- Jobs: `QUEUE_BACKEND=postgres` (`job_queue` table, migration `7a5b4e1c9f86`). `SQSClient` now delegates to it, so callers are unchanged. `python -m src.worker` retries with backoff and dead-letters; `python -m src.scheduler` replaces EventBridge (schedules in `src/scheduler.py`, override with `SCHEDULE_<JOB>`).
+- Secrets: `.env.production` (`SECRETS_BACKEND=env`). Tracing only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
+- AWS still works (`STORAGE_BACKEND=s3`, `QUEUE_BACKEND=sqs`, `SECRETS_BACKEND=aws`); inside Lambda those are the defaults.
+
+Still to decide: domain names, server provider and size, where off-server backups go.
+
+## 10. Open questions
 
 - Is CS meant to review and approve the Bill of Lading and Packing List, or is auto-approval intended?
 - When a shipper accepts only some ship items, what should happen to the remaining containers: re-price, return to `created`, or cancel?
