@@ -2,6 +2,39 @@
 
 The backend runs on one Linux server with Docker Compose. No AWS account is needed.
 
+## Quick start (3 commands)
+
+On a fresh Ubuntu 24.04 server (2 vCPU / 4 GB is enough for a pilot):
+
+```bash
+git clone <repo> /opt/wetruck && cd /opt/wetruck
+sudo ./wetruck install
+./wetruck status
+```
+
+`install` asks for your domain (or nothing, for test mode on the server's IP), the admin e-mail and,
+optionally, the SMTP account. It then installs Docker, generates every password and secret, gets the
+HTTPS certificate, starts everything, schedules certificate renewal and prints the admin login.
+Before running it with a domain, create two DNS A records pointing at the server: `api.<domain>` and
+`files.<domain>`.
+
+| Task | Command |
+|---|---|
+| What's running, health, disk, backups, job queue | `./wetruck status` |
+| Follow logs | `./wetruck logs` or `./wetruck logs worker` |
+| Deploy the latest code (backs up first, migrates) | `./wetruck update` |
+| Backup now | `./wetruck backup` |
+| Restore | `./wetruck restore backups/<db>-<time>.dump [backups/files-<time>.tar.gz]` |
+| Test mode → real domain with HTTPS | `sudo ./wetruck ssl` |
+| Change a setting | `./wetruck set KEY VALUE` then `./wetruck restart` |
+| Database console | `./wetruck db` |
+
+Test mode (no domain) serves the API on `http://<server-ip>` and files on port 8080, with no HTTPS. Use it
+to check the server works; switch to a domain before real users sign in. Browser sign-in from the
+frontends needs the HTTPS mode.
+
+The rest of this page explains what the tool does, for when you need to do it by hand.
+
 | Before (AWS) | Self-hosted | Setting |
 |---|---|---|
 | Lambda + Mangum | `api` container (uvicorn, several processes) behind nginx | — |

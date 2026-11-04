@@ -1,0 +1,38 @@
+# Test mode without a domain (NGINX_MODE=http): plain HTTP on the server's IP address.
+# API on port 80, file storage on port 8080. Switch to HTTPS with `./wetruck ssl` before real use.
+
+server_tokens off;
+
+server {
+    listen 80 default_server;
+    server_name _;
+
+    client_max_body_size ${UPLOAD_LIMIT};
+
+    location / {
+        proxy_pass http://api:8000;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}
+
+# Presigned URLs are signed for host:port, so Host must pass through unchanged
+server {
+    listen 8080 default_server;
+    server_name _;
+
+    client_max_body_size ${UPLOAD_LIMIT};
+
+    location / {
+        proxy_pass http://storage:8333;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_request_buffering off;
+    }
+}

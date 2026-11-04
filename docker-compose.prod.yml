@@ -6,11 +6,13 @@
 # Only nginx publishes ports. PostgreSQL, file storage and the API are reachable on the internal
 # network only.
 
+# Fixed project name, so volumes are always wetruck_pgdata, wetruck_storage-data, ...
+name: wetruck
+
+# The image is built once (by `migrate`, below) and reused by api, worker and scheduler.
 x-app: &app
-  build:
-    context: .
-    dockerfile: Dockerfile.server
   image: wetruck-backend:latest
+  pull_policy: never
   restart: unless-stopped
   env_file: .env.production
   environment:
@@ -18,7 +20,7 @@ x-app: &app
     DB_PORT: "5432"
     STORAGE_BACKEND: selfhosted
     S3_ENDPOINT_URL: http://storage:8333
-    S3_PUBLIC_ENDPOINT_URL: https://${FILES_DOMAIN}
+    S3_PUBLIC_ENDPOINT_URL: ${S3_PUBLIC_ENDPOINT_URL:-https://${FILES_DOMAIN}}
     S3_AUTO_CREATE_BUCKET: "true"  # the private bucket is created on first start
     AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY}
     AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY}
@@ -83,6 +85,10 @@ services:
 
   migrate:
     <<: *app
+    build:
+      context: .
+      dockerfile: Dockerfile.server
+    pull_policy: build
     restart: "no"
     command: ["alembic", "upgrade", "head"]
     depends_on:
@@ -116,12 +122,14 @@ services:
     ports:
       - "80:80"
       - "443:443"
+      - "8080:8080"  # file storage in test mode (NGINX_MODE=http); unused with HTTPS
     environment:
       API_DOMAIN: ${API_DOMAIN}
       FILES_DOMAIN: ${FILES_DOMAIN}
       UPLOAD_LIMIT: ${UPLOAD_LIMIT:-25m}
     volumes:
-      - ./deploy/nginx/templates:/etc/nginx/templates:ro
+      # https = domains + Let's Encrypt; http = test mode on the server IP (see ./wetruck)
+      - ./deploy/nginx/${NGINX_MODE:-https}:/etc/nginx/templates:ro
       - letsencrypt:/etc/letsencrypt:ro
       - certbot-webroot:/var/www/certbot:ro
     logging:

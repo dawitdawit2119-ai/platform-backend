@@ -1,0 +1,483 @@
+#!/usr/bin/env bash
+# WeTruck server tool. One command to install, update, back up and look after the backend.
+#
+#   sudo ./wetruck install      first-time setup on a fresh Ubuntu/Debian server
+#   ./wetruck help              everything else
+#
+# Settings live in .env.production next to this script (created by `install`).
+set -euo pipefail
+
+cd "$(dirname "$(readlink -f "$0")")"
+ROOT=$(pwd)
+ENV_FILE="$ROOT/.env.production"
+COMPOSE=(docker compose --env-file "$ENV_FILE" -f "$ROOT/docker-compose.prod.yml")
+INSTALLED_MARKER="$ROOT/.wetruck-installed"
+
+# ------------------------------------------------------------------ output helpers
+if [ -t 1 ]; then
+    BOLD=$'\e[1m'; GREEN=$'\e[32m'; YELLOW=$'\e[33m'; RED=$'\e[31m'; RESET=$'\e[0m'
+else
+    BOLD=""; GREEN=""; YELLOW=""; RED=""; RESET=""
+fi
+step() { echo; echo "${BOLD}==> $*${RESET}"; }
+ok()   { echo "${GREEN}✔${RESET} $*"; }
+warn() { echo "${YELLOW}!${RESET} $*"; }
+die()  { echo "${RED}✘ $*${RESET}" >&2; exit 1; }
+
+# Unattended installs: WETRUCK_YES=1 accepts every default; WETRUCK_<NAME> answers a named question
+ask() {  # ask "Question" default [NAME] -> answer on stdout
+    local answer var="WETRUCK_${3:-}"
+    if [ -n "${3:-}" ] && [ -n "${!var+set}" ]; then
+        echo "${!var}"
+        return
+    fi
+    if [ "${WETRUCK_YES:-}" = "1" ] || [ ! -r /dev/tty ]; then
+        echo "${2:-}"
+        return
+    fi
+    read -r -p "$1${2:+ [$2]}: " answer </dev/tty
+    echo "${answer:-${2:-}}"
+}
+ask_yes() {  # ask_yes "Question" y|n [NAME]
+    local answer
+    answer=$(ask "$1 (y/n)" "$2" "${3:-}")
+    [[ "$answer" =~ ^[Yy] ]]
+}
+
+dc() { "${COMPOSE[@]}" "$@"; }
+
+need_env() { [ -f "$ENV_FILE" ] || die "No .env.production yet. Run: sudo ./wetruck install"; }
+
+need_docker_access() {
+    docker info >/dev/null 2>&1 || die "Can't talk to Docker. Run with sudo (or add your user to the docker group)."
+}
+
+# ------------------------------------------------------------------ .env.production helpers
+get_env() {  # get_env KEY -> value (empty if missing)
+    [ -f "$ENV_FILE" ] || return 0
+    grep -E "^$1=" "$ENV_FILE" | tail -n 1 | cut -d= -f2- || true
+}
+
+set_env() {  # set_env KEY VALUE (replaces the line or appends it)
+    local key=$1 value=$2 tmp
+    tmp=$(mktemp)
+    if grep -qE "^${key}=" "$ENV_FILE"; then
+        KEY="$key" VALUE="$value" awk 'BEGIN { k = ENVIRON["KEY"]; v = ENVIRON["VALUE"] }
+            index($0, k "=") == 1 { print k "=" v; next } { print }' "$ENV_FILE" > "$tmp"
+    else
+        cat "$ENV_FILE" > "$tmp"
+        printf '%s=%s\n' "$key" "$value" >> "$tmp"
+    fi
+    cat "$tmp" > "$ENV_FILE"
+    rm -f "$tmp"
+}
+
+del_env() {  # del_env KEY (removes the line; the app then uses its default)
+    local tmp
+    tmp=$(mktemp)
+    grep -vE "^$1=" "$ENV_FILE" > "$tmp" || true
+    cat "$tmp" > "$ENV_FILE"
+    rm -f "$tmp"
+}
+
+secret() { openssl rand -hex "${1:-32}"; }  # hex: safe in URLs, shells and compose files
+
+fill_secret() {  # generate KEY if it is empty or still a placeholder
+    local current
+    current=$(get_env "$1")
+    if [ -z "$current" ] || [[ "$current" == CHANGE_ME* ]]; then
+        set_env "$1" "$(secret "${2:-32}")"
+    fi
+}
+
+public_ip() {  # WETRUCK_IP overrides (e.g. a server behind NAT)
+    [ -n "${WETRUCK_IP:-}" ] && { echo "$WETRUCK_IP"; return; }
+    curl -fsS --max-time 5 https://api.ipify.org 2>/dev/null \
+        || curl -fsS --max-time 5 https://ifconfig.me 2>/dev/null \
+        || hostname -I 2>/dev/null | awk '{print $1}'
+}
+
+# ------------------------------------------------------------------ health
+health_url() {
+    if [ "$(get_env NGINX_MODE)" = "http" ]; then
+        echo "http://127.0.0.1/api/v1/health/health"
+    else
+        echo "https://$(get_env API_DOMAIN)/api/v1/health/health"
+    fi
+}
+
+wait_healthy() {
+    local url mode domain i
+    url=$(health_url); mode=$(get_env NGINX_MODE); domain=$(get_env API_DOMAIN)
+    for i in $(seq 1 60); do
+        if [ "$mode" = "http" ]; then
+            curl -fsS --max-time 5 "$url" >/dev/null 2>&1 && return 0
+        else
+            curl -fsS --max-time 5 --resolve "${domain}:443:127.0.0.1" "$url" >/dev/null 2>&1 && return 0
+        fi
+        sleep 5
+    done
+    return 1
+}
+
+# ------------------------------------------------------------------ install
+install_docker() {
+    if docker compose version >/dev/null 2>&1; then
+        ok "Docker is installed"
+        return
+    fi
+    step "Installing Docker"
+    command -v curl >/dev/null || { apt-get update -qq && apt-get install -y -qq curl; }
+    curl -fsSL https://get.docker.com | sh
+    systemctl enable --now docker
+    ok "Docker installed"
+}
+
+prepare_server() {
+    step "Preparing the server"
+    command -v openssl >/dev/null || apt-get install -y -qq openssl
+    # Login tokens compare the app's clock with the database's clock
+    timedatectl set-ntp true 2>/dev/null && ok "Clock syncs with internet time" || warn "Couldn't turn on clock sync (timedatectl)"
+    if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q "Status: active"; then
+        ufw allow 22/tcp >/dev/null; ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null
+        ok "Firewall: opened 22, 80, 443"
+    fi
+}
+
+configure() {
+    step "Settings"
+    if [ -f "$ENV_FILE" ] && ask_yes "Settings already exist (.env.production). Keep them?" y KEEP_SETTINGS; then
+        ok "Keeping existing settings"
+        return
+    fi
+    cp "$ROOT/.env.production.example" "$ENV_FILE"
+    chmod 600 "$ENV_FILE"
+
+    echo
+    echo "Do you have a domain name pointed at this server yet?"
+    echo "  - Yes: enter it (e.g. wetruck.et). You need DNS A records for api.<domain> and files.<domain>"
+    echo "         pointing at this server. HTTPS certificates are set up automatically."
+    echo "  - No:  leave it empty. The server runs in test mode on its IP address (plain HTTP)."
+    echo "         Switch to a domain later with: sudo ./wetruck ssl"
+    local domain ip
+    domain=$(ask "Domain (empty = test mode)" "" DOMAIN)
+    domain=${domain#http://}; domain=${domain#https://}; domain=${domain%/}
+
+    if [ -n "$domain" ]; then
+        set_domain "$domain"
+    else
+        ip=$(public_ip)
+        [ -n "$ip" ] || ip=$(ask "Couldn't detect this server's IP. Enter it" "" IP)
+        set_test_mode "$ip"
+    fi
+
+    local admin_email admin_phone
+    admin_email=$(ask "Admin e-mail (you sign in to the back-office with this)" "admin@${domain:-wetruck.local}" ADMIN_EMAIL)
+    admin_phone=$(ask "Admin phone" "+251900000000" ADMIN_PHONE)
+    set_env ADMIN_EMAIL "$admin_email"
+    set_env ADMIN_PHONE "$admin_phone"
+    set_env LETSENCRYPT_EMAIL "$admin_email"
+
+    if ask_yes "Set up e-mail sending (SMTP) now? You can do it later in .env.production" n SMTP; then
+        set_env MAIL_SERVER "$(ask 'SMTP server' 'smtp.gmail.com')"
+        set_env MAIL_PORT "$(ask 'SMTP port' '587')"
+        set_env MAIL_USERNAME "$(ask 'SMTP username' '')"
+        set_env MAIL_PASSWORD "$(ask 'SMTP password' '')"
+        set_env MAIL_FROM "$(ask 'From address' "$(get_env MAIL_USERNAME)")"
+    else
+        set_env MAIL_PASSWORD ""
+        warn "E-mail not set up: password-reset and onboarding e-mails won't be sent until you fill MAIL_* in .env.production"
+    fi
+
+    # Every secret is generated; nobody has to invent passwords
+    fill_secret JWT_SECRET_KEY 48
+    fill_secret DB_PASSWORD
+    fill_secret S3_SECRET_KEY
+    fill_secret ADMIN_PASSWORD 12
+    fill_secret FINANCE_PAYOUT_SIM_CALLBACK_SECRET
+    set_env SWAGGER_USERNAME docs
+    fill_secret SWAGGER_PASSWORD 12
+    ok "Generated database, storage, login and API-docs passwords"
+}
+
+set_domain() {
+    local domain=$1
+    set_env NGINX_MODE https
+    set_env API_DOMAIN "api.${domain}"
+    set_env FILES_DOMAIN "files.${domain}"
+    set_env BASE_URL "https://api.${domain}"
+    set_env PUBLIC_BASE_URL "https://www.${domain}"
+    set_env CORS_ORIGINS "https://shipper.${domain},https://transporter.${domain},https://backoffice.${domain}"
+    del_env AUTH_COOKIE_SECURE
+    del_env S3_PUBLIC_ENDPOINT_URL
+    ok "API: https://api.${domain}   Files: https://files.${domain}"
+    echo "  Frontends allowed: shipper.${domain}, transporter.${domain}, backoffice.${domain}"
+    echo "  (change CORS_ORIGINS in .env.production if your frontends live elsewhere)"
+}
+
+set_test_mode() {
+    local ip=$1
+    set_env NGINX_MODE http
+    set_env API_DOMAIN "$ip"
+    set_env FILES_DOMAIN "$ip"
+    set_env BASE_URL "http://${ip}"
+    set_env S3_PUBLIC_ENDPOINT_URL "http://${ip}:8080"
+    set_env PUBLIC_BASE_URL "http://${ip}"
+    set_env CORS_ORIGINS "http://localhost:3000,http://localhost:3001,http://localhost:3002"
+    # Browsers drop "Secure" cookies over plain HTTP, which would break sign-in
+    set_env AUTH_COOKIE_SECURE false
+    warn "Test mode: API http://${ip}  Files http://${ip}:8080 (no HTTPS, not for real customers)"
+}
+
+get_certificate() {
+    local api files email ip resolved
+    api=$(get_env API_DOMAIN); files=$(get_env FILES_DOMAIN); email=$(get_env LETSENCRYPT_EMAIL)
+    if docker run --rm -v wetruck_letsencrypt:/etc/letsencrypt alpine:3.20 \
+            test -f "/etc/letsencrypt/live/${api}/fullchain.pem" 2>/dev/null; then
+        ok "HTTPS certificate for ${api} already exists"
+        return 0
+    fi
+
+    step "Getting the HTTPS certificate (Let's Encrypt)"
+    ip=$(public_ip)
+    for host in "$api" "$files"; do
+        resolved=$(getent ahostsv4 "$host" 2>/dev/null | awk 'NR==1 {print $1}')
+        if [ -z "$resolved" ]; then
+            warn "${host} doesn't resolve yet. Add a DNS A record: ${host} -> ${ip}"
+            return 1
+        elif [ -n "$ip" ] && [ "$resolved" != "$ip" ]; then
+            warn "${host} points at ${resolved}, but this server is ${ip}. Fix the DNS A record."
+            return 1
+        fi
+    done
+
+    dc stop nginx >/dev/null 2>&1 || true  # port 80 must be free for the standalone challenge
+    dc run --rm -p 80:80 certbot certonly --standalone --non-interactive --agree-tos --no-eff-email \
+        --email "$email" -d "$api" -d "$files"
+}
+
+install_cron() {
+    cat > /etc/cron.d/wetruck <<EOF
+# WeTruck: renew HTTPS certificates (weekly; certbot only renews when < 30 days remain)
+0 3 * * 1 root $ROOT/wetruck renew-ssl >> /var/log/wetruck-ssl.log 2>&1
+EOF
+    chmod 644 /etc/cron.d/wetruck
+    ok "Weekly certificate renewal scheduled"
+}
+
+cmd_install() {
+    [ "$(id -u)" -eq 0 ] || die "Run the installer as root: sudo ./wetruck install"
+    [ "$(uname -s)" = "Linux" ] || die "Install on the Linux server, not on this machine."
+
+    echo "${BOLD}WeTruck installer${RESET}"
+    echo "This sets up the backend, database, file storage, background jobs, HTTPS and nightly backups."
+
+    install_docker
+    prepare_server
+    configure
+
+    if [ "$(get_env NGINX_MODE)" = "https" ] && ! get_certificate; then
+        warn "Couldn't get the HTTPS certificate."
+        if ask_yes "Continue in test mode (plain HTTP on the IP) and switch later with './wetruck ssl'?" y FALLBACK_TEST_MODE; then
+            set_test_mode "$(public_ip)"
+        else
+            die "Fix the DNS records above, then run: sudo ./wetruck install (your settings are kept)"
+        fi
+    fi
+
+    step "Building and starting (the first time takes a few minutes)"
+    dc up -d --build --remove-orphans
+
+    step "Waiting for the API"
+    if wait_healthy; then
+        ok "API is up"
+    else
+        dc ps
+        die "The API didn't come up. See: ./wetruck logs api"
+    fi
+
+    if [ ! -f "$INSTALLED_MARKER" ]; then
+        step "One-time setup"
+        dc exec -T worker python -c \
+            "from src.job_queue.postgres_queue import enqueue_sync; enqueue_sync('verification_backfill', {})" \
+            && ok "Queued the document check of existing documents"
+        date -Iseconds > "$INSTALLED_MARKER"
+    fi
+
+    [ "$(get_env NGINX_MODE)" = "https" ] && install_cron
+    print_summary
+}
+
+print_summary() {
+    local base admin_email admin_pw
+    base=$(get_env BASE_URL); admin_email=$(get_env ADMIN_EMAIL); admin_pw=$(get_env ADMIN_PASSWORD)
+    echo
+    echo "${GREEN}${BOLD}WeTruck is running.${RESET}"
+    echo
+    echo "  API:          ${base}"
+    echo "  Health:       ${base}/api/v1/health/health"
+    echo "  API docs:     ${base}/docs   (user: $(get_env SWAGGER_USERNAME)  password: $(get_env SWAGGER_PASSWORD))"
+    echo "  Admin login:  ${admin_email}"
+    echo "  Admin pass:   ${admin_pw}"
+    echo
+    echo "  ${BOLD}Write the admin password down, sign in to the back-office and change it.${RESET}"
+    echo "  Then run: ./wetruck set BOOTSTRAP_ADMIN false"
+    echo
+    echo "  Frontends: build them with NEXT_PUBLIC_API_URL=${base}"
+    echo "  Backups:   every night at $(get_env BACKUP_TIME) into ${ROOT}/backups (copy them off this server!)"
+    echo "  Help:      ./wetruck help"
+}
+
+# ------------------------------------------------------------------ day-to-day commands
+cmd_update() {
+    need_env; need_docker_access
+    if [ -d .git ]; then
+        step "Getting the latest code"
+        git pull --ff-only
+    fi
+    step "Backing up before the update"
+    cmd_backup
+    step "Rebuilding and restarting (database migrations run automatically)"
+    dc up -d --build --remove-orphans
+    if wait_healthy; then ok "Updated and healthy"; else die "API unhealthy after update. See: ./wetruck logs api"; fi
+    docker image prune -f >/dev/null 2>&1 || true
+}
+
+cmd_status() {
+    need_env; need_docker_access
+    dc ps
+    echo
+    if curl -fsS --max-time 5 $( [ "$(get_env NGINX_MODE)" = "https" ] && echo "--resolve $(get_env API_DOMAIN):443:127.0.0.1" ) "$(health_url)" >/dev/null 2>&1; then
+        ok "API healthy ($(health_url))"
+    else
+        warn "API not answering on $(health_url)"
+    fi
+    echo
+    echo "Disk:"; df -h "$ROOT" | tail -n 1
+    echo "Latest backups:"; ls -1t "$ROOT/backups" 2>/dev/null | head -n 4 || echo "  none yet"
+    echo "Background jobs:"
+    dc exec -T db psql -U "$(get_env DB_USERNAME)" -d "$(get_env DB_NAME)" -tAc \
+        "select '  ' || status || ': ' || count(*) from job_queue group by status order by status" 2>/dev/null || true
+}
+
+cmd_logs() {
+    need_env; need_docker_access
+    if [ $# -eq 0 ]; then dc logs -f --tail 100 api worker scheduler; else dc logs -f --tail 200 "$@"; fi
+}
+
+cmd_backup() {
+    need_env; need_docker_access
+    dc exec -T backup sh /backup.sh now
+    ok "Backup written to ${ROOT}/backups"
+}
+
+cmd_restore() {
+    need_env; need_docker_access
+    local dump=${1:-} files=${2:-} answer
+    [ -n "$dump" ] && [ -f "$dump" ] || die "Usage: ./wetruck restore backups/<db>-<time>.dump [backups/files-<time>.tar.gz]"
+    [ -z "$files" ] || [ -f "$files" ] || die "File archive not found: $files"
+    warn "This REPLACES the live database${files:+ and all uploaded files} with the backup."
+    answer=$(ask "Type RESTORE to continue" "" CONFIRM_RESTORE)
+    [ "$answer" = "RESTORE" ] || die "Cancelled"
+
+    step "Safety backup of the current state"
+    cmd_backup
+
+    local db user
+    db=$(get_env DB_NAME); user=$(get_env DB_USERNAME)
+    step "Stopping the app"
+    dc stop api worker scheduler nginx
+
+    step "Restoring the database"
+    dc exec -T db dropdb -U "$user" --if-exists --force "$db"
+    dc exec -T db createdb -U "$user" "$db"
+    dc exec -T db pg_restore -U "$user" -d "$db" --no-owner < "$dump"
+
+    if [ -n "$files" ]; then
+        step "Restoring uploaded files"
+        dc stop storage
+        docker run --rm -v wetruck_storage-data:/data -v "$(cd "$(dirname "$files")" && pwd):/b:ro" alpine:3.20 \
+            sh -c "find /data -mindepth 1 -delete && tar -xzf '/b/$(basename "$files")' -C /data"
+    fi
+
+    step "Starting again"
+    dc up -d
+    if wait_healthy; then ok "Restored and healthy"; else die "API unhealthy after restore. See: ./wetruck logs api"; fi
+}
+
+cmd_ssl() {
+    [ "$(id -u)" -eq 0 ] || die "Run as root: sudo ./wetruck ssl"
+    need_env; need_docker_access
+    local domain
+    domain=$(ask "Domain (DNS A records for api.<domain> and files.<domain> must point here)" "" DOMAIN)
+    [ -n "$domain" ] || die "No domain given"
+    domain=${domain#http://}; domain=${domain#https://}; domain=${domain%/}
+    set_domain "$domain"
+    [ -n "$(get_env LETSENCRYPT_EMAIL)" ] || set_env LETSENCRYPT_EMAIL "$(ask 'E-mail for certificate expiry warnings' "$(get_env ADMIN_EMAIL)")"
+    if ! get_certificate; then
+        set_test_mode "$(public_ip)"
+        die "No certificate yet; still in test mode. Fix DNS and run: sudo ./wetruck ssl"
+    fi
+    dc up -d --remove-orphans
+    install_cron
+    if wait_healthy; then ok "HTTPS is on: $(get_env BASE_URL)"; else die "API not answering over HTTPS. See: ./wetruck logs nginx"; fi
+}
+
+cmd_renew_ssl() {
+    need_env
+    [ "$(get_env NGINX_MODE)" = "https" ] || exit 0
+    dc run --rm certbot renew --webroot -w /var/www/certbot --quiet
+    dc exec -T nginx nginx -s reload
+}
+
+cmd_set() {
+    need_env
+    [ $# -ge 1 ] || die "Usage: ./wetruck set KEY VALUE"
+    set_env "$1" "${2:-}"
+    ok "$1 updated. Apply with: ./wetruck restart"
+}
+
+cmd_restart() { need_env; need_docker_access; dc up -d --remove-orphans; wait_healthy && ok "Restarted"; }
+cmd_stop()    { need_env; need_docker_access; dc stop; ok "Stopped (data is kept)"; }
+cmd_start()   { need_env; need_docker_access; dc up -d; wait_healthy && ok "Started"; }
+cmd_db()      { need_env; need_docker_access; dc exec db psql -U "$(get_env DB_USERNAME)" -d "$(get_env DB_NAME)"; }
+
+cmd_help() {
+    cat <<EOF
+${BOLD}WeTruck server tool${RESET}
+
+  sudo ./wetruck install          First-time setup (asks a few questions, does everything else)
+  ./wetruck status                What's running, health, disk, latest backups, job queue
+  ./wetruck logs [service]        Follow logs (default: api, worker, scheduler)
+  ./wetruck update                Pull the latest code, back up, rebuild, migrate, restart
+  ./wetruck backup                Take a backup now (database + uploaded files)
+  ./wetruck restore <dump> [files.tar.gz]
+                                  Restore a backup (asks for confirmation; backs up first)
+  sudo ./wetruck ssl              Switch from test mode to your domain with HTTPS
+  ./wetruck set KEY VALUE         Change a setting in .env.production (then: ./wetruck restart)
+  ./wetruck restart | stop | start
+  ./wetruck db                    Open the database console
+
+Unattended install: WETRUCK_YES=1 WETRUCK_DOMAIN=wetruck.et WETRUCK_ADMIN_EMAIL=ops@wetruck.et sudo -E ./wetruck install
+
+Services: nginx, api, worker, scheduler, db, storage, backup
+EOF
+}
+
+case "${1:-help}" in
+    install)   shift; cmd_install "$@" ;;
+    update)    shift; cmd_update "$@" ;;
+    status)    shift; cmd_status "$@" ;;
+    logs)      shift; cmd_logs "$@" ;;
+    backup)    shift; cmd_backup "$@" ;;
+    restore)   shift; cmd_restore "$@" ;;
+    ssl)       shift; cmd_ssl "$@" ;;
+    renew-ssl) shift; cmd_renew_ssl "$@" ;;
+    set)       shift; cmd_set "$@" ;;
+    restart)   shift; cmd_restart "$@" ;;
+    stop)      shift; cmd_stop "$@" ;;
+    start)     shift; cmd_start "$@" ;;
+    db)        shift; cmd_db "$@" ;;
+    help|-h|--help) cmd_help ;;
+    *) cmd_help; exit 1 ;;
+esac
