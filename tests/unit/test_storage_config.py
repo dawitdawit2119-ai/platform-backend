@@ -1,4 +1,4 @@
-"""Storage endpoint configuration (MinIO self-hosted vs Amazon S3)."""
+"""Storage endpoint configuration (self-hosted S3-compatible server vs Amazon S3)."""
 from urllib.parse import urlparse
 
 import pytest
@@ -16,32 +16,32 @@ def storage(monkeypatch):
     return configure
 
 
-def test_minio_defaults_to_local_endpoint(storage):
-    storage(storage_backend="minio", s3_endpoint_url="", s3_public_endpoint_url="")
-    assert storage_endpoints() == ("http://localhost:9000", "http://localhost:9000")
+def test_selfhosted_defaults_to_local_endpoint(storage):
+    storage(storage_backend="selfhosted", s3_endpoint_url="", s3_public_endpoint_url="")
+    assert storage_endpoints() == ("http://localhost:8333", "http://localhost:8333")
 
 
 def test_public_endpoint_used_for_presigned_urls(storage, monkeypatch):
-    storage(storage_backend="minio", s3_endpoint_url="http://minio:9000",
+    storage(storage_backend="selfhosted", s3_endpoint_url="http://storage:8333",
             s3_public_endpoint_url="https://files.example.et", s3_force_path_style=None)
     monkeypatch.setattr(s3_service, "S3_BUCKET_NAME", "wetruck")
-    monkeypatch.setattr(s3_service, "AWS_ACCESS_KEY_ID", "minio-user")
-    monkeypatch.setattr(s3_service, "AWS_SECRET_ACCESS_KEY", "minio-secret")
+    monkeypatch.setattr(s3_service, "AWS_ACCESS_KEY_ID", "storage-user")
+    monkeypatch.setattr(s3_service, "AWS_SECRET_ACCESS_KEY", "storage-secret")
     from tests import conftest
     monkeypatch.setattr(S3FileService, "__init__", conftest.ORIGINAL_S3_INIT)
     service = S3FileService()
     assert service.presign_client is not service.s3_client
-    assert service.s3_client.meta.endpoint_url == "http://minio:9000"
+    assert service.s3_client.meta.endpoint_url == "http://storage:8333"
     url = service.generate_download_url("uploads/a.pdf", ".pdf", "a.pdf")
     parsed = urlparse(url)
     assert parsed.netloc == "files.example.et"
-    assert parsed.path == "/wetruck/uploads/a.pdf"  # path-style, as MinIO expects
+    assert parsed.path == "/wetruck/uploads/a.pdf"  # path-style, as self-hosted servers expect
     assert "X-Amz-Signature" in url
 
 
 def test_public_object_url(storage, monkeypatch):
     monkeypatch.setattr(s3_service, "S3_BUCKET_NAME", "wetruck")
-    storage(storage_backend="minio", s3_endpoint_url="http://minio:9000", s3_public_endpoint_url="https://files.example.et/")
+    storage(storage_backend="selfhosted", s3_endpoint_url="http://storage:8333", s3_public_endpoint_url="https://files.example.et/")
     assert S3FileService.public_object_url("k.png") == "https://files.example.et/wetruck/k.png"
     storage(storage_backend="s3", s3_endpoint_url="", s3_public_endpoint_url="")
     monkeypatch.setattr(s3_service, "S3_REGION", "eu-west-1")
@@ -68,3 +68,8 @@ def test_secrets_backend_default(monkeypatch):
     assert secrets_backend() == "aws"
     monkeypatch.setenv("SECRETS_BACKEND", "env")
     assert secrets_backend() == "env"
+
+
+def test_minio_is_an_alias_for_selfhosted(storage):
+    storage(storage_backend="minio", s3_endpoint_url="", s3_public_endpoint_url="")
+    assert storage_endpoints() == ("http://localhost:8333", "http://localhost:8333")

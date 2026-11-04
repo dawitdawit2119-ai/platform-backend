@@ -30,13 +30,13 @@ AWS_SECRET_ACCESS_KEY = settings.aws_secret_access_key
 def storage_endpoints() -> tuple:
     """(API endpoint, browser-facing endpoint) for the configured storage; None = AWS S3."""
     endpoint = settings.s3_endpoint_url or None
-    if settings.storage_backend == "minio" and not endpoint:
-        endpoint = "http://localhost:9000"
+    if settings.storage_backend != "s3" and not endpoint:
+        endpoint = "http://localhost:8333"
     public_endpoint = settings.s3_public_endpoint_url or endpoint
     return endpoint, public_endpoint
 
 class S3FileService:
-    """Service for storing files in S3-compatible storage (MinIO self-hosted, or Amazon S3)."""
+    """Service for storing files in S3-compatible storage (a self-hosted S3-compatible server, or Amazon S3)."""
 
     ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg", ".png", ".tiff"}
     ALLOWED_CONTENT_TYPES: Set[str] = {
@@ -63,21 +63,21 @@ class S3FileService:
         endpoint, public_endpoint = storage_endpoints()
         path_style = settings.s3_force_path_style
         if path_style is None:
-            path_style = settings.storage_backend == "minio"
+            path_style = settings.storage_backend != "s3"
         client_config = Config(
             signature_version="s3v4",
             s3={"addressing_style": "path" if path_style else "auto"},
         )
         self.s3_client = session.client("s3", endpoint_url=endpoint, config=client_config)
         # The signature covers the host, so presigned URLs are signed for the host the browser
-        # uses (e.g. https://files.example.et proxied to MinIO). Signing needs no network call.
+        # uses (e.g. https://files.example.et proxied to the storage server). Signing needs no network call.
         if public_endpoint and public_endpoint != endpoint:
             self.presign_client = session.client("s3", endpoint_url=public_endpoint, config=client_config)
         else:
             self.presign_client = self.s3_client
 
     def ensure_bucket(self) -> None:
-        """Create the bucket if it is missing (S3_AUTO_CREATE_BUCKET, self-hosted MinIO)."""
+        """Create the bucket if it is missing (S3_AUTO_CREATE_BUCKET, self-hosted storage)."""
         try:
             self.s3_client.head_bucket(Bucket=S3_BUCKET_NAME)
         except ClientError:

@@ -146,8 +146,8 @@ Decisions needed:
 
 Decision: no AWS; the backend runs on a server in Ethiopia (Data Protection Proclamation 1321/2024 restricts moving personal data abroad). Guide: `docs/self-hosting.md`.
 
-- `docker-compose.prod.yml`: nginx (TLS, Let's Encrypt), api (uvicorn), worker, scheduler, PostGIS 16, MinIO, one-shot migrate + bucket init, nightly `pg_dump` backup. Settings: `.env.production.example`.
-- Files: `STORAGE_BACKEND=minio` (S3 API, path-style; presigned URLs signed for `S3_PUBLIC_ENDPOINT_URL`).
+- `docker-compose.prod.yml`: nginx (TLS, Let's Encrypt), api (uvicorn), worker, scheduler, PostGIS 16, SeaweedFS (S3-compatible file storage), one-shot migrate, nightly `pg_dump` + uploaded-files archive. Settings: `.env.production.example`.
+- Files: `STORAGE_BACKEND=selfhosted` (S3 API, path-style; bucket auto-created; presigned URLs signed for `S3_PUBLIC_ENDPOINT_URL`).
 - Jobs: `QUEUE_BACKEND=postgres` (`job_queue` table, migration `7a5b4e1c9f86`). `SQSClient` now delegates to it, so callers are unchanged. `python -m src.worker` retries with backoff and dead-letters; `python -m src.scheduler` replaces EventBridge (schedules in `src/scheduler.py`, override with `SCHEDULE_<JOB>`).
 - Secrets: `.env.production` (`SECRETS_BACKEND=env`). Tracing only when `OTEL_EXPORTER_OTLP_ENDPOINT` is set.
 - AWS still works (`STORAGE_BACKEND=s3`, `QUEUE_BACKEND=sqs`, `SECRETS_BACKEND=aws`); inside Lambda those are the defaults.

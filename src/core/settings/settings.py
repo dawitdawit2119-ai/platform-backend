@@ -44,12 +44,13 @@ class Settings(BaseSettings):
     SQS_WAIT_TIME_SECONDS: int = 20
     SQS_MAX_NUMBER_OF_MESSAGES: int = 10
 
-    # Self-hosted by default (MinIO + PostgreSQL job queue). Inside AWS Lambda, backends that
+    # Self-hosted by default (S3-compatible server such as SeaweedFS + PostgreSQL job queue). Inside AWS Lambda, backends that
     # are not set explicitly fall back to S3 / SQS so the existing AWS deployment keeps working.
-    storage_backend: Literal["minio", "s3"] = "minio"
-    s3_endpoint_url: str = ""  # MinIO API, e.g. http://minio:9000; empty = AWS S3
+    # "selfhosted" = any S3-compatible server (SeaweedFS in docker-compose.prod.yml); "minio" is an alias
+    storage_backend: Literal["selfhosted", "minio", "s3"] = "selfhosted"
+    s3_endpoint_url: str = ""  # S3 API of the storage server, e.g. http://storage:8333; empty = AWS S3
     s3_public_endpoint_url: str = ""  # browser-reachable host for presigned URLs; empty = s3_endpoint_url
-    s3_force_path_style: Optional[bool] = None  # default: True for MinIO
+    s3_force_path_style: Optional[bool] = None  # default: True unless storage_backend is "s3"
     s3_auto_create_bucket: bool = False
 
     queue_backend: Literal["postgres", "sqs"] = "postgres"

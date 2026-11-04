@@ -5,7 +5,7 @@ The backend runs on one Linux server with Docker Compose. No AWS account is need
 | Before (AWS) | Self-hosted | Setting |
 |---|---|---|
 | Lambda + Mangum | `api` container (uvicorn, several processes) behind nginx | — |
-| S3 | MinIO (S3-compatible) in the `minio` container | `STORAGE_BACKEND=minio` |
+| S3 | SeaweedFS (S3-compatible, Apache-2.0) in the `storage` container | `STORAGE_BACKEND=selfhosted` |
 | SQS + job Lambda | `job_queue` table in PostgreSQL + `worker` container | `QUEUE_BACKEND=postgres` |
 | EventBridge schedules | `scheduler` container | `SCHEDULE_<JOB>` |
 | Secrets Manager | `.env.production` on the server | `SECRETS_BACKEND=env` |
@@ -17,7 +17,7 @@ set `OTEL_EXPORTER_OTLP_ENDPOINT` there, because the hardcoded collector address
 
 **Data location.** Ethiopia's Personal Data Protection Proclamation No. 1321/2024 restricts transferring
 personal data abroad. Shippers' and drivers' IDs, licences, phone numbers and GPS positions are personal
-data, so keep the server, MinIO and the backups inside Ethiopia. Get legal confirmation for anything that
+data, so keep the server, the file storage and the backups inside Ethiopia. Get legal confirmation for anything that
 still leaves the country (e.g. e-mail through a foreign SMTP provider, SMS gateways).
 
 ## 1. Server
@@ -52,15 +52,15 @@ Start everything:
 
 ```bash
 dc up -d --build
-dc ps                          # all services "running"; migrate and minio-init "exited (0)"
+dc ps                          # all services "running"; migrate "exited (0)"
 dc logs -f api worker scheduler
 curl https://api.example.et/api/v1/health/health
 ```
 
 What happens on start:
-1. `db` and `minio` start. `minio-init` creates the private bucket.
+1. `db` and `storage` start.
 2. `migrate` runs `alembic upgrade head` once. The first run also creates the admin account from `ADMIN_*`.
-3. `api`, `worker` and `scheduler` start.
+3. `api`, `worker` and `scheduler` start. The first one up creates the private bucket (`S3_AUTO_CREATE_BUCKET`).
 
 One-off steps after the first deploy:
 
@@ -91,9 +91,11 @@ Let's Encrypt certificates last 90 days. Renew from the host's crontab (`crontab
 
 - **Database:** the `backup` service writes `backups/<db>-<timestamp>.dump` every night at `BACKUP_TIME`.
   It keeps `BACKUP_RETENTION_DAYS` days. Take one by hand with `dc exec backup sh /backup.sh now`.
-- **Files:** uploaded documents live in the `minio-data` volume. Mirror them nightly, e.g.
-  `docker run --rm --network wetruck_default -v /mnt/backup/files:/backup minio/mc:RELEASE.2025-04-16T18-13-26Z
-  sh -c 'mc alias set s http://minio:9000 <MINIO_ROOT_USER> <MINIO_ROOT_PASSWORD> && mc mirror --overwrite s/<bucket> /backup'`.
+- **Files:** uploaded documents live in the `storage-data` volume. The same `backup` service archives it
+  nightly to `backups/files-<timestamp>.tar.gz`, keeping `FILES_BACKUP_RETENTION_DAYS` days. To restore:
+  `dc stop storage api worker scheduler`, unpack the archive into the volume
+  (`docker run --rm -v wetruck_storage-data:/data -v "$PWD/backups:/b" alpine sh -c 'rm -rf /data/* && tar -xzf /b/files-<timestamp>.tar.gz -C /data'`),
+  then `dc up -d`. Restore the database dump from the same night so documents and rows match.
 - **Off the server:** copy `backups/` and the files mirror to a second machine or disk in Ethiopia
   every night (e.g. `rsync` over SSH, or an external USB/NAS in the office). A backup on the same disk
   as the database doesn't survive a disk failure.
@@ -151,18 +153,22 @@ update job_queue set status = 'queued', attempts = 0, run_at = now() where id = 
 ## 9. Running it locally
 
 ```bash
-docker run -d --name wetruck-minio -p 9000:9000 -p 9001:9001 \
-  -e MINIO_ROOT_USER=minio -e MINIO_ROOT_PASSWORD=minio-secret minio/minio:RELEASE.2025-04-22T22-12-26Z server /data --console-address ":9001"
+docker run -d --name wetruck-storage -p 8333:8333 chrislusf/seaweedfs:4.50 server -dir=/data -s3 -s3.port=8333
 ```
 
-In `.env`: `S3_ENDPOINT_URL=http://localhost:9000`, `AWS_ACCESS_KEY_ID=minio`, `AWS_SECRET_ACCESS_KEY=minio-secret`,
+Without `-s3.config` SeaweedFS accepts any credentials, which is fine on a laptop only.
+In `.env`: `S3_ENDPOINT_URL=http://localhost:8333`, `AWS_ACCESS_KEY_ID=dev`, `AWS_SECRET_ACCESS_KEY=dev`,
 `S3_AUTO_CREATE_BUCKET=true`, and either `RUN_EMBEDDED_WORKER=true` (jobs run inside `uvicorn`) or run
 `python -m src.worker` and `python -m src.scheduler` in two more terminals.
 
 ## Notes
 
-- **MinIO images.** MinIO stopped publishing free community Docker images in late 2025. The compose
-  file pins the last release used here. If pulling it fails, any S3-compatible server works with the same settings
-  (`S3_ENDPOINT_URL`, path-style), e.g. SeaweedFS or Garage.
+- **Why SeaweedFS.** MinIO no longer publishes free Docker images (the `minio/minio` repository is gone
+  from Docker Hub). SeaweedFS is Apache-2.0 and speaks the same S3 API. Any S3-compatible server works with
+  the same settings (`S3_ENDPOINT_URL`, path-style), e.g. Garage or RustFS. `STORAGE_BACKEND=minio` still
+  works as an alias for `selfhosted`.
+- **Storage credentials.** `S3_ACCESS_KEY` / `S3_SECRET_KEY` in `.env.production` are written into the
+  storage server's identity file at start; it's the only identity and anonymous requests are refused.
+  Changing them only needs `dc up -d` (storage and the app restart with the new pair).
 - The API container must only be reachable through nginx: it trusts `X-Forwarded-For`
   (`FORWARDED_ALLOW_IPS=*`) to get client IPs for the login rate limits.

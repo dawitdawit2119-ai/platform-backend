@@ -1,11 +1,13 @@
 #!/bin/sh
-# Nightly PostgreSQL backup: pg_dump (custom format) into /backups at BACKUP_TIME (local time),
-# deleting dumps older than BACKUP_RETENTION_DAYS. Copy /backups off the server as well
+# Nightly backup at BACKUP_TIME (local time): pg_dump (custom format) into /backups, plus an
+# archive of uploaded files when the storage volume is mounted at /storage-data. Dumps older than
+# BACKUP_RETENTION_DAYS and file archives older than FILES_BACKUP_RETENTION_DAYS are deleted. Copy /backups off the server as well
 # (see docs/self-hosting.md): a backup on the same disk doesn't survive a disk failure.
 set -eu
 
 BACKUP_TIME="${BACKUP_TIME:-02:30}"
 BACKUP_RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"
+FILES_BACKUP_RETENTION_DAYS="${FILES_BACKUP_RETENTION_DAYS:-7}"
 
 backup() {
     stamp=$(date +%Y%m%d-%H%M%S)
@@ -19,6 +21,19 @@ backup() {
         echo "$(date -Iseconds) backup: FAILED" >&2
     fi
     find /backups -name "${PGDATABASE}-*.dump" -mtime "+${BACKUP_RETENTION_DAYS}" -print -delete
+
+    if [ -d /storage-data ]; then
+        archive="/backups/files-${stamp}.tar.gz"
+        echo "$(date -Iseconds) backup: archiving uploaded files to ${archive}"
+        if tar -czf "${archive}.partial" -C /storage-data .; then
+            mv "${archive}.partial" "${archive}"
+            echo "$(date -Iseconds) backup: files done ($(du -h "${archive}" | cut -f1))"
+        else
+            rm -f "${archive}.partial"
+            echo "$(date -Iseconds) backup: files FAILED" >&2
+        fi
+        find /backups -name "files-*.tar.gz" -mtime "+${FILES_BACKUP_RETENTION_DAYS}" -print -delete
+    fi
 }
 
 if [ "${1:-}" = "now" ]; then
