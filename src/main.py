@@ -69,11 +69,27 @@ async def lifespan(app: FastAPI):
     finally:
         db.close()
 
-    # SQS consumer: only run when NOT in Lambda (rest-backend uses job-handler Lambda for SQS)
+    if settings.s3_auto_create_bucket:
+        try:
+            from src.services.s3_service import S3FileService
+            S3FileService().ensure_bucket()
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Could not create the storage bucket")
+
+    # Job consumers. With QUEUE_BACKEND=postgres jobs run in `python -m src.worker` (or in this
+    # process with RUN_EMBEDDED_WORKER=true for local development). With SQS, a local consumer
+    # runs when NOT in Lambda (rest-backend uses the job-handler Lambda for SQS).
     _processor = None
     consumer_task = None
     sqs_client = None
-    if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
+    embedded_worker = None
+    embedded_worker_task = None
+    if settings.queue_backend == "postgres" and settings.run_embedded_worker:
+        from src.worker import Worker
+        embedded_worker = Worker()
+        embedded_worker_task = asyncio.create_task(embedded_worker.run())
+    elif settings.queue_backend == "sqs" and not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
         sqs_client = SQSClient()
         await sqs_client.connect()
 
@@ -112,6 +128,10 @@ async def lifespan(app: FastAPI):
 
     yield
     # Code after yield runs during application shutdown (optional)
+
+    if embedded_worker:
+        embedded_worker.stop()
+        await embedded_worker_task
 
     # Shutdown SQS consumer if it was started
     if _processor and sqs_client:

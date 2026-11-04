@@ -649,3 +649,4 @@ class GPSClientState(Base, AuditMixin):
 from src.models import pricing, finance, tracking, compliance, engagement  # noqa: E402,F401
 from src.models import driver_app, onboarding, claims, outbox  # noqa: E402,F401
 from src.models import verification  # noqa: E402,F401
+from src.models import job_queue  # noqa: E402,F401

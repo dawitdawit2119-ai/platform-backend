@@ -69,18 +69,23 @@ class FakeS3Client:
         return f"https://test-bucket.local/{(Params or {}).get('Key', '')}"
 
 
+ORIGINAL_S3_INIT = None  # the real S3FileService.__init__, for tests of the storage config
+
+
 @pytest.fixture(scope="session", autouse=True)
 def fake_s3():
     """Keep uploads in memory instead of sending them to S3."""
     import gc
     from src.services.s3_service import S3FileService
 
+    global ORIGINAL_S3_INIT
     client = FakeS3Client()
-    original_init = S3FileService.__init__
+    original_init = ORIGINAL_S3_INIT = S3FileService.__init__
 
     def init(self, *args, **kwargs):
         original_init(self, *args, **kwargs)
         self.s3_client = client
+        self.presign_client = client
 
     patch = pytest.MonkeyPatch()
     patch.setattr(S3FileService, "__init__", init)
@@ -88,11 +93,13 @@ def fake_s3():
     previous = {}
     for obj in gc.get_objects():
         if isinstance(obj, S3FileService):
-            previous[id(obj)] = (obj, obj.s3_client)
+            previous[id(obj)] = (obj, obj.s3_client, obj.presign_client)
             obj.s3_client = client
+            obj.presign_client = client
     yield client
-    for obj, original_client in previous.values():
+    for obj, original_client, original_presign in previous.values():
         obj.s3_client = original_client
+        obj.presign_client = original_presign
     patch.undo()
 
 

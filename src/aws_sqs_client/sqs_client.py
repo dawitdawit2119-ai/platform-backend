@@ -19,8 +19,8 @@ class SQSMessage:
     message_attributes: Optional[Dict[str, Any]] = None
     published_at: Optional[datetime] = None
 
-class SQSClient:
-    """Async SQS client with connection pooling"""
+class AwsSQSClient:
+    """Async AWS SQS client (QUEUE_BACKEND=sqs)"""
     
     def __init__(self, session: aioboto3.Session = None):
         self.session = session or aioboto3.Session()
@@ -170,3 +170,54 @@ class SQSClient:
             return True
         except Exception:
             return False
+
+
+class SQSClient:
+    """
+    Job queue client used by the whole app. The name predates self-hosting: it delegates to
+    the PostgreSQL queue (QUEUE_BACKEND=postgres, default) or AWS SQS (QUEUE_BACKEND=sqs).
+    """
+
+    def __init__(self, session: aioboto3.Session = None):
+        if settings.queue_backend == "sqs":
+            self._backend = AwsSQSClient(session)
+        else:
+            from src.job_queue.postgres_queue import PostgresQueueClient
+            self._backend = PostgresQueueClient()
+
+    async def __aenter__(self):
+        await self.connect()
+        return self
+
+    async def __aexit__(self, exc_type, exc_val, exc_tb):
+        await self.close()
+
+    async def connect(self):
+        await self._backend.connect()
+
+    async def close(self):
+        await self._backend.close()
+
+    async def publish_message(
+        self,
+        message_body: Dict[str, Any],
+        message_attributes: Optional[Dict[str, Any]] = None,
+        delay_seconds: int = 0
+    ) -> Dict[str, Any]:
+        return await self._backend.publish_message(message_body, message_attributes, delay_seconds)
+
+    async def publish_batch(
+        self,
+        messages: List[Dict[str, Any]],
+        message_attributes: Optional[List[Dict[str, Any]]] = None
+    ) -> Dict[str, Any]:
+        return await self._backend.publish_batch(messages, message_attributes)
+
+    async def receive_messages(self, *args, **kwargs) -> List[SQSMessage]:
+        return await self._backend.receive_messages(*args, **kwargs)
+
+    async def delete_message(self, receipt_handle: str) -> bool:
+        return await self._backend.delete_message(receipt_handle)
+
+    async def change_visibility(self, receipt_handle: str, visibility_timeout: int) -> bool:
+        return await self._backend.change_visibility(receipt_handle, visibility_timeout)

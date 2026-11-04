@@ -1,15 +1,27 @@
 """
-Load secrets from AWS Secrets Manager before settings initialization.
-This module should be imported FIRST in main.py.
+Load secrets before settings initialization. This module should be imported FIRST in main.py.
+
+SECRETS_BACKEND=env (default when self-hosting): nothing to do, Settings reads the environment /
+.env file (Docker Compose passes .env.production). SECRETS_BACKEND=aws: read the JSON secret from
+AWS Secrets Manager into os.environ. Inside AWS Lambda the default stays aws.
 """
 import os
 import json
 
+
+def secrets_backend() -> str:
+    default = 'aws' if os.environ.get('AWS_LAMBDA_FUNCTION_NAME') else 'env'
+    return (os.environ.get('SECRETS_BACKEND') or default).strip().lower()
+
+
 def load_secrets_from_aws():
     """Load secrets from AWS Secrets Manager and inject into os.environ"""
-    
+
     env = os.environ.get('ENV', 'LOCAL').upper()
-    
+
+    if secrets_backend() != 'aws':
+        return
+
     # Only load secrets in PROD or DEV environments
     if env not in ['PROD', 'DEV']:
         print(f"Skipping secrets loading for environment: {env}")

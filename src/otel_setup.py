@@ -13,12 +13,18 @@ from opentelemetry.semconv.resource import ResourceAttributes
 
 def init_tracer_provider() -> TracerProvider:
     """
-    Configure OpenTelemetry SDK for Lambda container deployment.
+    Configure OpenTelemetry SDK. Traces are exported only when OTEL_EXPORTER_OTLP_ENDPOINT
+    is set (e.g. a self-hosted SigNoz: http://signoz-otel-collector:4318).
 
     This is called during cold start (module import) so the overhead
     happens once per execution environment.
     """
-    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://18.206.87.157:4318")
+    endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "").strip()
+    if not endpoint:
+        # Tracing is opt-in: without a collector endpoint spans are created but never exported
+        provider = TracerProvider()
+        trace.set_tracer_provider(provider)
+        return provider
     endpoint = endpoint.rstrip("/") + "/v1/traces"
 
     resource = Resource.create(

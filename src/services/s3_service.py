@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Set
 
 import boto3
+from botocore.config import Config
 from botocore.exceptions import ClientError, BotoCoreError
 from fastapi import UploadFile, HTTPException, status
 from src.core.settings.settings import settings
@@ -25,8 +26,17 @@ S3_REGION = settings.s3_region
 AWS_ACCESS_KEY_ID = settings.aws_access_key_id
 AWS_SECRET_ACCESS_KEY = settings.aws_secret_access_key
 
+
+def storage_endpoints() -> tuple:
+    """(API endpoint, browser-facing endpoint) for the configured storage; None = AWS S3."""
+    endpoint = settings.s3_endpoint_url or None
+    if settings.storage_backend == "minio" and not endpoint:
+        endpoint = "http://localhost:9000"
+    public_endpoint = settings.s3_public_endpoint_url or endpoint
+    return endpoint, public_endpoint
+
 class S3FileService:
-    """Service for uploading files to Amazon S3."""
+    """Service for storing files in S3-compatible storage (MinIO self-hosted, or Amazon S3)."""
 
     ALLOWED_EXTENSIONS: Set[str] = {".pdf", ".jpg", ".jpeg", ".png", ".tiff"}
     ALLOWED_CONTENT_TYPES: Set[str] = {
@@ -38,8 +48,8 @@ class S3FileService:
 
     def __init__(self):
         import os
-        
-        session_kwargs = {"region_name": S3_REGION}
+
+        session_kwargs = {"region_name": S3_REGION or "us-east-1"}
         # In Lambda, use IAM role credentials (don't use explicit credentials)
         # Only use explicit credentials if not in Lambda AND they're provided
         if not os.environ.get('AWS_LAMBDA_FUNCTION_NAME'):
@@ -48,9 +58,38 @@ class S3FileService:
                     "aws_access_key_id": AWS_ACCESS_KEY_ID,
                     "aws_secret_access_key": AWS_SECRET_ACCESS_KEY,
                 })
-        
+
         session = boto3.Session(**session_kwargs)
-        self.s3_client = session.client("s3")
+        endpoint, public_endpoint = storage_endpoints()
+        path_style = settings.s3_force_path_style
+        if path_style is None:
+            path_style = settings.storage_backend == "minio"
+        client_config = Config(
+            signature_version="s3v4",
+            s3={"addressing_style": "path" if path_style else "auto"},
+        )
+        self.s3_client = session.client("s3", endpoint_url=endpoint, config=client_config)
+        # The signature covers the host, so presigned URLs are signed for the host the browser
+        # uses (e.g. https://files.example.et proxied to MinIO). Signing needs no network call.
+        if public_endpoint and public_endpoint != endpoint:
+            self.presign_client = session.client("s3", endpoint_url=public_endpoint, config=client_config)
+        else:
+            self.presign_client = self.s3_client
+
+    def ensure_bucket(self) -> None:
+        """Create the bucket if it is missing (S3_AUTO_CREATE_BUCKET, self-hosted MinIO)."""
+        try:
+            self.s3_client.head_bucket(Bucket=S3_BUCKET_NAME)
+        except ClientError:
+            self.s3_client.create_bucket(Bucket=S3_BUCKET_NAME)
+
+    @staticmethod
+    def public_object_url(object_key: str) -> str:
+        """URL of a public-read object."""
+        _, public_endpoint = storage_endpoints()
+        if public_endpoint:
+            return f"{public_endpoint.rstrip('/')}/{S3_BUCKET_NAME}/{object_key}"
+        return f"https://{S3_BUCKET_NAME}.s3.{S3_REGION}.amazonaws.com/{object_key}"
 
     @classmethod
     def _validate_file(cls, file: UploadFile):
@@ -130,10 +169,7 @@ class S3FileService:
 
         # DO NOT construct URLs manually for private files
         if public:
-            print(f"https://{S3_BUCKET_NAME}.s3.{S3_REGION}.amazonaws.com/{object_key}")
-            return (
-                f"https://{S3_BUCKET_NAME}.s3.{S3_REGION}.amazonaws.com/{object_key}"
-            )
+            return self.public_object_url(object_key)
 
         return object_key
 
@@ -151,7 +187,7 @@ class S3FileService:
         content_type = get_mime_type(file_ext)
 
         try:
-            url = self.s3_client.generate_presigned_url(
+            url = self.presign_client.generate_presigned_url(
                 "get_object",
                 Params={"Bucket": S3_BUCKET_NAME, 
                         "Key": object_key, 
@@ -173,7 +209,7 @@ class S3FileService:
         Raises ClientError / BotoCoreError on failure; callers decide how to degrade.
         """
         safe_name = (download_name or "document").replace('"', "").replace("\r", "").replace("\n", "")
-        return self.s3_client.generate_presigned_url(
+        return self.presign_client.generate_presigned_url(
             "get_object",
             Params={
                 "Bucket": S3_BUCKET_NAME,
