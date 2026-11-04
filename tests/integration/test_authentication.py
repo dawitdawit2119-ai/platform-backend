@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from src.domain.enums.user import UserTypeEnum
 from src.main import app
-from tests.register_users_fixture import UserOrgDataFactory
+from tests.register_users_fixture import TEST_PASSWORD, UserOrgDataFactory
 from tests.test_endpoint_caller import EndpointCaller
 
 
@@ -29,7 +29,7 @@ class TestAuthentication:
             "/api/v1/auth/login",
             json={
                 "email": "test_admin@mail.com",
-                "password": "pass123",
+                "password": TEST_PASSWORD,
                 "role": "admin",
                 "captcha_id": "test-id-123",
                 "captcha_solution": "ABCDEF"
@@ -63,8 +63,8 @@ class TestAuthentication:
             "/api/v1/auth/login",
             body={
                 "email": "wrong@example.com",
-                "password": "wrong",
-                "role": "user",
+                "password": "WrongPass123",
+                "role": "admin",
                 "captcha_id": "test-id-123",
                 "captcha_solution": "ABCDEF"
             },

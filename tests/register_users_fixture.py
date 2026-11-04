@@ -7,18 +7,21 @@ from src.domain.enums.organization import OrganizationTypeEnum
 from typing import Dict, Optional
 
 
+# Login requires at least 8 characters.
+TEST_PASSWORD = "Pass1234!"
+
 RAW_USER_DATA = [
-    {"username": "admin", "email":"test_admin@mail.com","password": "pass123", "user_type": UserTypeEnum.ADMIN,
+    {"username": "admin", "email":"test_admin@mail.com","password": TEST_PASSWORD, "user_type": UserTypeEnum.ADMIN,
         "first_name": "Admin", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
-    {"username": "shipper1", "email":"test_shipper1@mail.com", "password": "pass123", "user_type": UserTypeEnum.SHIPPER, 
+    {"username": "shipper1", "email":"test_shipper1@mail.com", "password": TEST_PASSWORD, "user_type": UserTypeEnum.SHIPPER, 
         "first_name": "Shipperone", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
-    {"username": "shipper2", "email":"test_shipper2@mail.com", "password": "pass123", "user_type": UserTypeEnum.SHIPPER, 
+    {"username": "shipper2", "email":"test_shipper2@mail.com", "password": TEST_PASSWORD, "user_type": UserTypeEnum.SHIPPER, 
         "first_name": "Shippertwo", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
-    {"username": "transporter1", "email":"test_transporter1@mail.com", "password": "pass123", "user_type": UserTypeEnum.TRANSPORTER, 
+    {"username": "transporter1", "email":"test_transporter1@mail.com", "password": TEST_PASSWORD, "user_type": UserTypeEnum.TRANSPORTER, 
         "first_name": "Transporterone", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
-    {"username": "transporter2", "email":"test_transporter2@mail.com", "password": "pass123", "user_type": UserTypeEnum.TRANSPORTER, 
+    {"username": "transporter2", "email":"test_transporter2@mail.com", "password": TEST_PASSWORD, "user_type": UserTypeEnum.TRANSPORTER, 
         "first_name": "Transportertwo", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
-    {"username": "cs1", "email":"test_cs1@mail.com", "password": "pass123", "user_type": UserTypeEnum.CUSTOMER_SUPPORT,
+    {"username": "cs1", "email":"test_cs1@mail.com", "password": TEST_PASSWORD, "user_type": UserTypeEnum.CUSTOMER_SUPPORT,
         "first_name": "Csone", "last_name": "User", "phone": "+251922466298", "status": UserStatusEnum.ACTIVE},
 ]
 

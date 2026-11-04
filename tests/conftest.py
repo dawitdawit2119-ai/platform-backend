@@ -3,12 +3,113 @@ import pytest
 from src.core.db.session import Base, engine, SessionLocal
 from src.domain.enums.organization import OrganizationTypeEnum
 from src.domain.enums.user import UserTypeEnum
-from src.models.models import Organization, User
+from src.domain.enums.document import DocumentEntityType, DocumentStatusEnum, DocumentTypeEnum
+from src.models.models import Document, Organization, User
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 
 from tests.register_users_fixture import UserOrgDataFactory
+from src.core.settings.settings import settings
+
+
+SENT_SQS_MESSAGES: list = []
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fake_sqs():
+    """Record queued jobs instead of sending them to AWS."""
+    from src.aws_sqs_client.sqs_client import SQSClient
+
+    async def connect(self):
+        self._client = None
+
+    async def close(self):
+        pass
+
+    async def publish_message(self, message_body, message_attributes=None, delay_seconds=0):
+        SENT_SQS_MESSAGES.append(message_body)
+        return {"message_id": f"test-{len(SENT_SQS_MESSAGES)}", "md5_of_message_body": "", "success": True}
+
+    async def publish_batch(self, messages, message_attributes=None):
+        SENT_SQS_MESSAGES.extend(messages)
+        return {"successful": [{"Id": str(i)} for i in range(len(messages))], "failed": [], "total_sent": len(messages)}
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(SQSClient, "connect", connect)
+    patch.setattr(SQSClient, "close", close)
+    patch.setattr(SQSClient, "publish_message", publish_message)
+    patch.setattr(SQSClient, "publish_batch", publish_batch)
+    yield SENT_SQS_MESSAGES
+    patch.undo()
+
+
+class FakeS3Client:
+    """In-memory stand-in for the boto3 S3 client calls the app makes."""
+
+    def __init__(self):
+        self.objects: dict = {}
+
+    def put_object(self, Bucket, Key, Body=b"", **kwargs):
+        self.objects[Key] = Body if isinstance(Body, bytes) else Body.read()
+        return {"ETag": "test"}
+
+    def get_object(self, Bucket, Key, **kwargs):
+        import io
+        return {"Body": io.BytesIO(self.objects.get(Key, b""))}
+
+    def head_object(self, Bucket, Key, **kwargs):
+        return {"ContentLength": len(self.objects.get(Key, b""))}
+
+    def delete_object(self, Bucket, Key, **kwargs):
+        self.objects.pop(Key, None)
+        return {}
+
+    def generate_presigned_url(self, operation, Params=None, ExpiresIn=3600, **kwargs):
+        return f"https://test-bucket.local/{(Params or {}).get('Key', '')}"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fake_s3():
+    """Keep uploads in memory instead of sending them to S3."""
+    import gc
+    from src.services.s3_service import S3FileService
+
+    client = FakeS3Client()
+    original_init = S3FileService.__init__
+
+    def init(self, *args, **kwargs):
+        original_init(self, *args, **kwargs)
+        self.s3_client = client
+
+    patch = pytest.MonkeyPatch()
+    patch.setattr(S3FileService, "__init__", init)
+    # Module-level instances were created at import time
+    previous = {}
+    for obj in gc.get_objects():
+        if isinstance(obj, S3FileService):
+            previous[id(obj)] = (obj, obj.s3_client)
+            obj.s3_client = client
+    yield client
+    for obj, original_client in previous.values():
+        obj.s3_client = original_client
+    patch.undo()
+
+
+@pytest.fixture
+def sqs_messages(fake_sqs):
+    """Jobs queued during the current test."""
+    fake_sqs.clear()
+    return fake_sqs
+
+
+@pytest.fixture(scope="session", autouse=True)
+def disable_captcha():
+    """Tests log in directly; captcha images can't be solved here."""
+    previous = settings.require_captcha
+    settings.require_captcha = False
+    yield
+    settings.require_captcha = previous
 
 @pytest.fixture(scope="session", autouse=True)
 def apply_migrations():
@@ -93,6 +194,8 @@ def user_and_organization_setup(apply_migrations) -> Dict[str, User | Organizati
         (UserTypeEnum.SHIPPER, 0, "shipper_user1", "shipper1"),
         (UserTypeEnum.SHIPPER, 1, "shipper_user2", "shipper2"),
         (UserTypeEnum.CUSTOMER_SUPPORT, 0, "cs_user1", None),  # <-- Add CS user
+        (UserTypeEnum.TRANSPORTER, 0, "transporter_user1", "transporter1"),
+        (UserTypeEnum.TRANSPORTER, 1, "transporter_user2", "transporter2"),
 
     ]
 
@@ -102,5 +205,22 @@ def user_and_organization_setup(apply_migrations) -> Dict[str, User | Organizati
             user.organization_id = created_objects[org_key].id
         registered_user = UserOrgDataFactory.register_user(data=user)
         created_objects[key] = registered_user
+
+    # Shippers may only create ships once these organization documents are approved
+    with SessionLocal() as db:
+        for key in ("shipper1", "shipper2"):
+            for doc_type in (DocumentTypeEnum.TRADE_LICENCE, DocumentTypeEnum.AUTHORISED_CONTACT_PERSON_COMPANY_ID):
+                db.add(Document(
+                    organization_id=created_objects[key].id,
+                    document_type=doc_type,
+                    entity_type=DocumentEntityType.ORGANIZATION,
+                    status=DocumentStatusEnum.APPROVED,
+                    file_path=f"test/{key}/{doc_type.value}.pdf",
+                    file_ext="pdf",
+                ))
+        # Tokens issued before user.updated_at are rejected. The DB clock can run ahead of the
+        # test process (e.g. Docker VM drift), so date the seeded rows a minute back.
+        db.execute(text("UPDATE \"user\" SET created_at = now() - interval '1 minute', updated_at = now() - interval '1 minute'"))
+        db.commit()
 
     return created_objects

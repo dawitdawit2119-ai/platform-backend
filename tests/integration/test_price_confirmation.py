@@ -1,181 +1,90 @@
-import pytest
-from fastapi.testclient import TestClient
-from sqlalchemy import select
-from datetime import datetime, timedelta
-
-from src.main import app
-from src.models.models import ShipItem, Ship
-
-from typing import Generator
-from sqlalchemy.orm import Session
-from src.core.db.session import get_db
-
-from tests.register_users_fixture import UserOrgDataFactory
-from tests.test_endpoint_caller import EndpointCaller
-
-from src.domain.enums.user import UserTypeEnum
-from src.domain.enums.location import LocationEnum
+from src.core.db.session import SessionLocal
+from src.domain.enums.container import ContainerStatusEnum
 from src.domain.enums.ship import ShipStatusEnum
-from src.domain.enums.organization import OrganizationTypeEnum
-from src.domain.enums.container import (
-    ContainerSizeEnum,
-    ContainerTypeEnum,
-    ContainerWeightUnitEnum,
+from src.domain.enums.user import UserTypeEnum
+from src.models.models import Container, Ship
+from tests.api_helpers import (
+    approve_ship_document,
+    create_container,
+    create_ship,
+    login_as,
+    unique,
+    upload_ship_document,
 )
 
-client = TestClient(app)
 
-# -------------------------------------------------------------------
-# Base fixtures
-# -------------------------------------------------------------------
-
-@pytest.fixture
-def db() -> Generator[Session, None, None]:
-    yield from get_db()
-
-@pytest.fixture
-def shipper_caller():
-    return EndpointCaller(client)
+def _ship_with_container(shipper):
+    ship = create_ship(shipper)
+    container = create_container(shipper, number=unique("CNT"))
+    shipper.post(f"/ship/{ship['id']}/containers", 200, json={"container_ids": [container["id"]]})
+    return ship, container
 
 
-@pytest.fixture
-def cs_caller():
-    return EndpointCaller(client)
+def _approve_required_documents(shipper, cs, ship_id):
+    for doc_type in ("BILL_OF_LADING", "PACKING_LIST"):
+        approve_ship_document(cs, upload_ship_document(shipper, ship_id, doc_type)["id"])
 
 
-@pytest.fixture
-def authenticated_shipper(shipper_caller):
-    creds = UserOrgDataFactory.get_user_credentials_by_type(UserTypeEnum.SHIPPER, 0)
-    res = shipper_caller.post("/api/v1/auth/login", body=creds, use_auth=False, expected_status=200)
-    auth = res["json"]
-    shipper_caller.set_auth_tokens(auth["access_token"], auth["refresh_token"])
-    return auth
+def test_price_request_requires_approved_documents(user_and_organization_setup):
+    shipper = login_as(UserTypeEnum.SHIPPER)
+    cs = login_as(UserTypeEnum.CUSTOMER_SUPPORT)
+    ship, _ = _ship_with_container(shipper)
+
+    res = shipper.post(f"/ship/ship/{ship['id']}/price-request", 400)
+    assert res.json()["code"] == "MISSING_SHIP_DOCUMENTS"
+
+    # Uploaded but not yet reviewed by CS still blocks
+    bol = upload_ship_document(shipper, ship["id"], "BILL_OF_LADING")
+    upload_ship_document(shipper, ship["id"], "PACKING_LIST")
+    approve_ship_document(cs, bol["id"])
+    assert shipper.post(f"/ship/ship/{ship['id']}/price-request", 400).json()["code"] == "MISSING_SHIP_DOCUMENTS"
 
 
-@pytest.fixture
-def authenticated_cs_user(cs_caller):
-    creds = UserOrgDataFactory.get_user_credentials_by_type(UserTypeEnum.CUSTOMER_SUPPORT, 0)
-    res = cs_caller.post("/api/v1/auth/login", body=creds, use_auth=False, expected_status=200)
-    auth = res["json"]
-    cs_caller.set_auth_tokens(auth["access_token"], auth["refresh_token"])
-    return auth
+def test_confirm_price_requires_price_request(user_and_organization_setup):
+    shipper = login_as(UserTypeEnum.SHIPPER)
+    cs = login_as(UserTypeEnum.CUSTOMER_SUPPORT)
+    ship, _ = _ship_with_container(shipper)
 
-# -------------------------------------------------------------------
-# Organization & Ship
-# -------------------------------------------------------------------
-
-@pytest.fixture
-def transporter_org(shipper_caller, authenticated_shipper):
-    payload = {
-        "type": OrganizationTypeEnum.TRANSPORTER.value,
-        "name": "Transporter Org",
-        "email": "transporter@test.com",
-        "phone": "+251911111111",
-    }
-    res = shipper_caller.post("/api/v1/organization/", body=payload, expected_status=201)
-    return res["json"]["result"]
+    res = cs.post(f"/cs/ship/{ship['id']}/confirm-price", 400)
+    assert res.json()["code"] == "INVALID_SHIP_STATUS"
 
 
-@pytest.fixture
-def test_ship(shipper_caller, authenticated_shipper, transporter_org):
-    payload = {
-        "origin": LocationEnum.ADDIS_ABABA.value,
-        "destination": LocationEnum.DJIBOUTI.value,
-        "pickup_date": (datetime.now() + timedelta(days=2)).isoformat(),
-        "delivery_date": (datetime.now() + timedelta(days=5)).isoformat(),
-        "status": ShipStatusEnum.CREATED.value,
-        "pickup_facility": {
-            "country": "Ethiopia",
-            "region": "Addis Ababa",
-            "name": "Pickup Facility",
-            "address": "Street 1",
-            "contact_name": "John",
-            "contact_phone_number": "+251900000000",
-            "contact_email": "pickup@test.com",
-        },
-        "delivery_facility": {
-            "country": "Djibouti",
-            "region": "Djibouti Port",
-            "name": "Delivery Facility",
-            "address": "Street 2",
-            "contact_name": "Jane",
-            "contact_phone_number": "+253700000000",
-            "contact_email": "delivery@test.com",
-        },
-        "shipment_details": {
-            "bill_of_lading_number": "BOL-001",
-            "pickup_number": "PK-001",
-            "delivery_number": "DL-001",
-        },
-        "transporter_id": transporter_org["id"],
-    }
-    res = shipper_caller.post("/api/v1/ship/", body=payload, expected_status=201)
-    return res["json"]["result"]
+def test_confirm_price_requires_every_container_priced(user_and_organization_setup):
+    shipper = login_as(UserTypeEnum.SHIPPER)
+    cs = login_as(UserTypeEnum.CUSTOMER_SUPPORT)
+    ship, _ = _ship_with_container(shipper)
+    _approve_required_documents(shipper, cs, ship["id"])
+    shipper.post(f"/ship/ship/{ship['id']}/price-request", 200)
 
-# -------------------------------------------------------------------
-# Container
-# -------------------------------------------------------------------
-
-@pytest.fixture
-def test_container(shipper_caller, authenticated_shipper):
-    payload = {
-        "container_number": "CONT-001",
-        "container_size": ContainerSizeEnum.TWENTY_FEET.value,
-        "container_type": ContainerTypeEnum.DRY.value,
-        "gross_weight": 12000,
-        "gross_weight_unit": ContainerWeightUnitEnum.KG.value,
-        "tare_weight": 2300,
-        "is_returning": False,
-    }
-    res = shipper_caller.post("/api/v1/container/", body=payload, expected_status=201)
-    return res["json"]["result"]
+    res = cs.post(f"/cs/ship/{ship['id']}/confirm-price", 400)
+    assert res.json()["code"] == "CONTAINERS_NOT_PRICED"
 
 
-@pytest.fixture
-def assigned_container(shipper_caller, authenticated_shipper, test_ship, test_container):
-    payload = {"container_ids": [test_container["id"]]}
-    shipper_caller.post(f"/api/v1/ship/{test_ship['id']}/containers", body=payload, expected_status=200)
-    return test_container
+def test_confirm_ship_price_updates_status(user_and_organization_setup, sqs_messages):
+    shipper = login_as(UserTypeEnum.SHIPPER)
+    cs = login_as(UserTypeEnum.CUSTOMER_SUPPORT)
+    ship, container = _ship_with_container(shipper)
+    _approve_required_documents(shipper, cs, ship["id"])
+    shipper.post(f"/ship/ship/{ship['id']}/price-request", 200)
 
-# -------------------------------------------------------------------
-# Ship Item (CS user only)
-# -------------------------------------------------------------------
+    with SessionLocal() as db:
+        assert db.get(Ship, ship["id"]).status == ShipStatusEnum.PRICE_REQUESTED
+        assert db.get(Container, container["id"]).status == ContainerStatusEnum.PRICE_REQUESTED
 
-@pytest.fixture
-def test_ship_item(cs_caller, authenticated_cs_user, test_ship, transporter_org, assigned_container):
-    payload = {
-        "ship_id": test_ship["id"],
-        "transporter_id": transporter_org["id"],
-        "container_ids": [assigned_container["id"]],
+    cs.post("/ship-item/", 201, json={
+        "ship_id": ship["id"],
+        "transporter_id": user_and_organization_setup["transporter1"].id,
+        "container_ids": [container["id"]],
         "computed_price": 1500.0,
-    }
-    res = cs_caller.post("/api/v1/ship-item/", body=payload, expected_status=201)
-    return res["json"]["result"]
+    })
+    res = cs.post(f"/cs/ship/{ship['id']}/confirm-price", 200).json()
 
-# -------------------------------------------------------------------
-# Confirm Ship Price (CS user only)
-# -------------------------------------------------------------------
+    assert res["status"] is True
+    assert f"Ship {ship['id']} price confirmed" in res["success_message"]
+    with SessionLocal() as db:
+        assert db.get(Ship, ship["id"]).status == ShipStatusEnum.PRICED
+        assert db.get(Container, container["id"]).status == ContainerStatusEnum.PRICED
+    assert [m["job_type"] for m in sqs_messages][-1] == "send_price_confirmed_email"
 
-@pytest.fixture
-def confirmed_ship_price(cs_caller, authenticated_cs_user, test_ship, test_ship_item):
-    res = cs_caller.post(f"/api/v1/cs/ship/{test_ship['id']}/confirm-price", body={}, expected_status=200)
-    return res["json"]
-
-# -------------------------------------------------------------------
-# Tests
-# -------------------------------------------------------------------
-
-
-def test_confirm_ship_price_updates_status(
-    confirmed_ship_price,
-    test_ship,
-    db: Session,
-):
-    resp = confirmed_ship_price
-
-    assert resp["status"] is True
-    assert f"Ship {test_ship['id']} price confirmed" in resp["success_message"]
-
-    ship = db.get(Ship, test_ship["id"])
-    assert ship.status == ShipStatusEnum.PRICED
-
+    # Confirming twice is rejected
+    assert cs.post(f"/cs/ship/{ship['id']}/confirm-price", 400).json()["code"] == "INVALID_SHIP_STATUS"
